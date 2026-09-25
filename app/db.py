@@ -36,6 +36,13 @@ MODALIDADES = [
 # Modalidades consideradas PPI (sujeitas à heteroidentificação) — §8.
 MODALIDADES_PPI = ["LB_PPI", "LI_PPI"]
 
+# Modalidades Quilombolas (sujeitas à análise documental de pertencimento).
+MODALIDADES_Q = ["LB_Q", "LI_Q"]
+
+# Modalidades que passam por alguma verificação de banca antes da matrícula
+# (heteroidentificação para PPI, análise documental para Q).
+MODALIDADES_VERIFICACAO = MODALIDADES_PPI + MODALIDADES_Q
+
 # Modalidades de reserva de vaga (tudo que não é AC).
 MODALIDADES_RESERVA = [m for m in MODALIDADES if m != "AC"]
 
@@ -134,12 +141,20 @@ def init_db():
     )""")
 
     # ---- Chamadas ----------------------------------------------------------
+    # curso_id: a partir da Etapa "chamadas por curso", cada chamada de matrícula
+    # pertence a um curso e sua numeração é por curso. Pode ser NULL em chamadas
+    # antigas (geradas antes dessa mudança) e nas de HETERO (que são do processo).
+    # em_montagem: 1 = chamada de consulta ainda sendo montada (2ª em diante,
+    # fluxo interativo); 0 = chamada publicada/oficial. Chamadas geradas "de uma
+    # vez" nascem já com em_montagem=0.
     c.execute("""
     CREATE TABLE IF NOT EXISTS chamada (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         processo_id INTEGER NOT NULL REFERENCES processo(id),
+        curso_id INTEGER REFERENCES curso(id),
         numero INTEGER NOT NULL,
         tipo TEXT NOT NULL,            -- HETERO | MATRICULA
+        em_montagem INTEGER DEFAULT 0,
         criado_em TEXT DEFAULT (datetime('now','localtime'))
     )""")
 
@@ -159,7 +174,8 @@ def init_db():
         snap_situacao TEXT,                -- situacao_atual do candidato antes
         snap_vaga_status TEXT,             -- status da vaga antes
         snap_vaga_mod_atual TEXT,          -- modalidade_atual da vaga antes
-        snap_vaga_mod_ultima TEXT          -- modalidade_ultima_matricula antes
+        snap_vaga_mod_ultima TEXT,         -- modalidade_ultima_matricula antes
+        termo_link TEXT                    -- link do termo de desistência (Drive etc.)
     )""")
 
     # ---- Log de rastreabilidade (§41) --------------------------------------
@@ -177,6 +193,23 @@ def init_db():
     )""")
 
     conn.commit()
+
+    # ---- Migrações para bancos já existentes (idempotentes) ----------------
+    # adiciona curso_id em chamada se um banco antigo não tiver a coluna.
+    cols = [r["name"] for r in c.execute("PRAGMA table_info(chamada)").fetchall()]
+    if "curso_id" not in cols:
+        c.execute("ALTER TABLE chamada ADD COLUMN curso_id INTEGER REFERENCES curso(id)")
+        conn.commit()
+    if "em_montagem" not in cols:
+        c.execute("ALTER TABLE chamada ADD COLUMN em_montagem INTEGER DEFAULT 0")
+        conn.commit()
+
+    # adiciona termo_link em convocacao se um banco antigo não tiver a coluna.
+    cols_cv = [r["name"] for r in c.execute("PRAGMA table_info(convocacao)").fetchall()]
+    if "termo_link" not in cols_cv:
+        c.execute("ALTER TABLE convocacao ADD COLUMN termo_link TEXT")
+        conn.commit()
+
     conn.close()
 
 

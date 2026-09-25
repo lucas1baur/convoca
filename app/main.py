@@ -10,9 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import db, importador, motor
+from . import db, importador, motor, modelo
 from .remanejamento import (seed_regras, get_ordem_completa, salvar_ordem,
                             modalidades_disponiveis)
+from fastapi.responses import Response
 
 BASE = Path(__file__).resolve().parent
 app = FastAPI(title="Convoca — Controle de Chamadas do Processo Seletivo")
@@ -143,10 +144,66 @@ def cursos(pid: int):
     conn = db.get_conn()
     rows = conn.execute("""SELECT c.*,
         (SELECT COUNT(*) FROM candidato ca WHERE ca.curso_id=c.id) candidatos,
-        (SELECT COUNT(*) FROM vaga v WHERE v.curso_id=c.id) vagas
+        (SELECT COUNT(*) FROM vaga v WHERE v.curso_id=c.id) vagas,
+        (SELECT COUNT(*) FROM convocacao cv
+            JOIN chamada ch ON ch.id=cv.chamada_id AND ch.tipo='MATRICULA'
+            JOIN candidato ca ON ca.id=cv.candidato_id
+            WHERE ca.curso_id=c.id) tem_chamada
         FROM curso c WHERE c.processo_id=? ORDER BY c.nome""", (pid,)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+@app.post("/api/curso/{curso_id}/excluir")
+def excluir_curso(curso_id: int):
+    """Exclui um curso e seus candidatos/vagas. Só é permitido enquanto aquele
+    curso ainda NÃO tem chamada de matrícula gerada (a hetero, sendo do processo
+    inteiro, não bloqueia). Se já há chamada de matrícula com candidatos desse
+    curso, a exclusão é recusada."""
+    conn = db.get_conn()
+    cur = conn.cursor()
+    curso = cur.execute("SELECT * FROM curso WHERE id=?", (curso_id,)).fetchone()
+    if not curso:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Curso não encontrado.")
+
+    tem_chamada = cur.execute("""SELECT COUNT(*) n FROM convocacao cv
+        JOIN chamada ch ON ch.id=cv.chamada_id AND ch.tipo='MATRICULA'
+        JOIN candidato ca ON ca.id=cv.candidato_id
+        WHERE ca.curso_id=?""", (curso_id,)).fetchone()["n"]
+    if tem_chamada:
+        conn.close()
+        raise HTTPException(status_code=400, detail=
+            "Não é possível excluir este curso porque ele já tem chamada de matrícula "
+            "gerada. Exclua as chamadas de matrícula deste curso primeiro.")
+
+    nome = curso["nome"]
+    cand_ids = [r["id"] for r in cur.execute(
+        "SELECT id FROM candidato WHERE curso_id=?", (curso_id,)).fetchall()]
+    # apaga convocações de HETERO desses candidatos (não há de matrícula, já checado)
+    if cand_ids:
+        marks = ",".join("?" * len(cand_ids))
+        cur.execute(f"DELETE FROM convocacao WHERE candidato_id IN ({marks})", cand_ids)
+        cur.execute(f"DELETE FROM log_decisao WHERE candidato_id IN ({marks})", cand_ids)
+        cur.execute(f"DELETE FROM elegibilidade WHERE candidato_id IN ({marks})", cand_ids)
+    cur.execute("DELETE FROM vaga WHERE curso_id=?", (curso_id,))
+    cur.execute("DELETE FROM candidato WHERE curso_id=?", (curso_id,))
+    cur.execute("DELETE FROM curso WHERE id=?", (curso_id,))
+    conn.commit(); conn.close()
+    return {"ok": True, "nome": nome}
+
+
+# --------- Modelo de importação (download) ------------------------------------
+@app.get("/api/modelo-importacao")
+def modelo_importacao():
+    """Gera e devolve a planilha-modelo .xlsx para o usuário preencher.
+    Gerada na hora a partir das modalidades atuais do sistema."""
+    conteudo = modelo.gerar_modelo_bytes()
+    return Response(
+        content=conteudo,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="modelo_importacao_convoca.xlsx"'},
+    )
 
 
 # --------- Importação ---------------------------------------------------------
@@ -159,15 +216,23 @@ async def importar_planilha(pid: int, arquivo: UploadFile = File(...),
         caminho = tmp.name
     try:
         prev = importador.previa(caminho)
-        curso_id, n = importador.importar(caminho, pid,
-                                          curso_nome=curso_nome or prev["curso_sugerido"])
-        # deriva as vagas (a 1ª chamada só depois da hetero)
-        motor.derivar_vagas(pid, curso_id)
-        return {"curso_id": curso_id, "importados": n,
-                "curso": curso_nome or prev["curso_sugerido"],
-                "classificados": prev["classificados"],
-                "lista_espera": prev["lista_espera"],
-                "vagas": importador.vagas_por_modalidade(curso_id)}
+        curso_ids, n = importador.importar(caminho, pid, curso_nome=curso_nome or None)
+        # deriva as vagas de cada curso importado (a 1ª chamada só depois da hetero)
+        resumo_cursos = []
+        for cid in curso_ids:
+            motor.derivar_vagas(pid, cid)
+            conn = db.get_conn()
+            crow = conn.execute("SELECT nome FROM curso WHERE id=?", (cid,)).fetchone()
+            ncand = conn.execute("SELECT COUNT(*) n FROM candidato WHERE curso_id=?", (cid,)).fetchone()["n"]
+            nclass = conn.execute("SELECT COUNT(*) n FROM candidato WHERE curso_id=? AND UPPER(situacao_banca)='CLASSIFICADO'", (cid,)).fetchone()["n"]
+            nesp = conn.execute("SELECT COUNT(*) n FROM candidato WHERE curso_id=? AND UPPER(situacao_banca) LIKE '%ESPERA%'", (cid,)).fetchone()["n"]
+            conn.close()
+            resumo_cursos.append({
+                "curso": crow["nome"], "candidatos": ncand,
+                "classificados": nclass, "lista_espera": nesp,
+                "vagas": importador.vagas_por_modalidade(cid),
+            })
+        return {"importados": n, "cursos": resumo_cursos}
     finally:
         os.unlink(caminho)
 
@@ -208,30 +273,132 @@ def hetero_status(pid: int):
 def hetero_listar(pid: int):
     conn = db.get_conn()
     rows = conn.execute("""
-        SELECT cv.candidato_id, c.nome, c.inscricao, c.pos_lb_ppi, c.pos_li_ppi,
-               e.resultado_hetero
+        SELECT cv.candidato_id, c.nome, c.inscricao,
+               c.pos_lb_ppi, c.pos_li_ppi, c.pos_lb_q, c.pos_li_q,
+               e.resultado_hetero, cu.nome curso_nome, c.curso_id, c.situacao_banca,
+               cv.modalidade_convocacao tipo_verificacao,
+               (SELECT COUNT(*) FROM chamada ch2
+                  WHERE ch2.processo_id=? AND ch2.tipo='MATRICULA'
+                  AND ch2.curso_id=c.curso_id) curso_tem_chamada
         FROM convocacao cv
         JOIN chamada ch ON ch.id=cv.chamada_id AND ch.tipo='HETERO'
         JOIN candidato c ON c.id=cv.candidato_id
+        JOIN curso cu ON cu.id=c.curso_id
         JOIN elegibilidade e ON e.candidato_id=c.id
-        WHERE ch.processo_id=? ORDER BY c.posicao_geral""", (pid,)).fetchall()
+        WHERE ch.processo_id=? ORDER BY cu.nome, c.posicao_geral""", (pid, pid)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
 @app.post("/api/hetero/{candidato_id}/resultado")
 def hetero_resultado(candidato_id: int, resultado: str = Form(...)):
-    motor.registrar_hetero(candidato_id, resultado)
-    return {"ok": True}
+    try:
+        motor.registrar_hetero(candidato_id, resultado)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # --------- Chamadas de matrícula ---------------------------------------------
-@app.post("/api/processos/{pid}/primeira-chamada")
-def primeira_chamada(pid: int):
+@app.post("/api/processos/{pid}/cursos/{curso_id}/primeira-chamada")
+def primeira_chamada(pid: int, curso_id: int):
+    """Gera a 1ª chamada de um curso específico."""
     try:
-        return motor.gerar_primeira_chamada(pid)
+        return motor.gerar_primeira_chamada(pid, curso_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/processos/{pid}/cursos/{curso_id}/chamada")
+def nova_chamada(pid: int, curso_id: int):
+    """Gera a próxima chamada de matrícula de um curso específico (de uma vez)."""
+    try:
+        return motor.gerar_chamada_matricula(pid, curso_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# --------- Chamada por consulta de interesse (2ª em diante) ------------------
+@app.post("/api/processos/{pid}/cursos/{curso_id}/consulta/iniciar")
+def consulta_iniciar(pid: int, curso_id: int):
+    """Inicia a montagem de uma chamada pelo fluxo de consulta de interesse."""
+    try:
+        return motor.iniciar_montagem_chamada(pid, curso_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/consulta/{convocacao_id}/responder")
+def consulta_responder(convocacao_id: int, resposta: str = Form(...),
+                       termo_link: str = Form(None)):
+    """resposta = INTERESSE | NAO_RESPONDEU | DESISTIU. termo_link opcional (desistência)."""
+    try:
+        return motor.consulta_responder(convocacao_id, resposta, termo_link)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/consulta/{convocacao_id}/termo")
+def consulta_termo(convocacao_id: int, link: str = Form(None)):
+    """Grava/atualiza o link do termo de desistência (pode vir depois)."""
+    try:
+        return motor.salvar_termo_link(convocacao_id, link)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/convocacao/{convocacao_id}/termo")
+def convocacao_termo(convocacao_id: int, link: str = Form(None)):
+    """Alias: grava/atualiza o link do termo de desistência de uma convocação."""
+    try:
+        return motor.salvar_termo_link(convocacao_id, link)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/consulta/{convocacao_id}/desfazer")
+def consulta_desfazer(convocacao_id: int):
+    try:
+        return motor.consulta_desfazer(convocacao_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/chamada/{chamada_id}/publicar")
+def chamada_publicar(chamada_id: int):
+    try:
+        return motor.publicar_chamada(chamada_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/processos/{pid}/chamada-todos")
+def chamada_todos(pid: int):
+    """Conveniência: gera a próxima chamada de matrícula de CADA curso do processo.
+    Para cursos sem 1ª chamada ainda, gera a 1ª (se a verificação do curso estiver
+    completa); para os demais, gera a próxima. Cursos com verificação pendente são
+    pulados e reportados."""
+    conn = db.get_conn()
+    curso_ids = [r["id"] for r in conn.execute(
+        "SELECT id FROM curso WHERE processo_id=? ORDER BY nome", (pid,)).fetchall()]
+    conn.close()
+    feitos, pulados = [], []
+    for cid in curso_ids:
+        conn = db.get_conn()
+        crow = conn.execute("SELECT nome FROM curso WHERE id=?", (cid,)).fetchone()
+        tem_1a = conn.execute("""SELECT COUNT(*) n FROM chamada
+            WHERE processo_id=? AND tipo='MATRICULA' AND curso_id=?""",
+            (pid, cid)).fetchone()["n"] > 0
+        conn.close()
+        try:
+            if tem_1a:
+                r = motor.gerar_chamada_matricula(pid, cid)
+            else:
+                r = motor.gerar_primeira_chamada(pid, cid)
+            feitos.append({"curso": crow["nome"], "numero": r["numero"]})
+        except ValueError as e:
+            pulados.append({"curso": crow["nome"], "motivo": str(e)})
+    return {"feitos": feitos, "pulados": pulados}
 
 
 @app.get("/api/processos/{pid}/hetero-pendente")
@@ -239,33 +406,35 @@ def hetero_pendente(pid: int):
     return {"pendentes": motor.hetero_pendente(pid)}
 
 
-@app.post("/api/processos/{pid}/chamada")
-def nova_chamada(pid: int):
-    return motor.gerar_chamada_matricula(pid)
-
-
 @app.get("/api/processos/{pid}/chamadas")
 def listar_chamadas(pid: int):
     conn = db.get_conn()
-    chs = conn.execute("""SELECT * FROM chamada WHERE processo_id=?
-                          ORDER BY tipo, numero""", (pid,)).fetchall()
-    ultima_mat = conn.execute("""SELECT MAX(numero) n FROM chamada
-                                 WHERE processo_id=? AND tipo='MATRICULA'""",
-                              (pid,)).fetchone()["n"]
+    chs = conn.execute("""SELECT ch.*, cu.nome curso_nome FROM chamada ch
+                          LEFT JOIN curso cu ON cu.id=ch.curso_id
+                          WHERE ch.processo_id=?
+                          ORDER BY cu.nome, ch.tipo, ch.numero""", (pid,)).fetchall()
+    # última chamada de matrícula POR CURSO (para saber o que é corrigível/excluível)
+    ultimas = {}
+    for r in conn.execute("""SELECT curso_id, MAX(numero) n FROM chamada
+                             WHERE processo_id=? AND tipo='MATRICULA'
+                             GROUP BY curso_id""", (pid,)).fetchall():
+        ultimas[r["curso_id"]] = r["n"]
     out = []
     for ch in chs:
         convs = conn.execute("""
             SELECT cv.id, cv.candidato_id, cv.vaga_id, cv.modalidade_convocacao,
-                   cv.resultado, c.nome, c.inscricao,
-                   v.modalidade_original
+                   cv.resultado, cv.termo_link, c.nome, c.inscricao,
+                   v.modalidade_original, cu.nome curso_nome
             FROM convocacao cv
             JOIN candidato c ON c.id=cv.candidato_id
+            JOIN curso cu ON cu.id=c.curso_id
             LEFT JOIN vaga v ON v.id=cv.vaga_id
-            WHERE cv.chamada_id=? ORDER BY cv.id""", (ch["id"],)).fetchall()
-        corrigivel = (ch["tipo"] == "MATRICULA" and ch["numero"] == ultima_mat)
-        # excluível: é a última chamada de matrícula E não é a 1ª (a 1ª é protegida)
-        excluivel = (ch["tipo"] == "MATRICULA" and ch["numero"] == ultima_mat
-                     and ch["numero"] > 1)
+            WHERE cv.chamada_id=? ORDER BY cu.nome, cv.id""", (ch["id"],)).fetchall()
+        ult = ultimas.get(ch["curso_id"])
+        corrigivel = (ch["tipo"] == "MATRICULA" and ch["numero"] == ult and not ch["em_montagem"])
+        # excluível: é a última chamada de matrícula do curso, publicada, e não é a 1ª
+        excluivel = (ch["tipo"] == "MATRICULA" and ch["numero"] == ult
+                     and ch["numero"] > 1 and not ch["em_montagem"])
         out.append({**dict(ch), "corrigivel": corrigivel, "excluivel": excluivel,
                     "convocacoes": [dict(x) for x in convs]})
     conn.close()
@@ -328,9 +497,14 @@ def liberar_vaga(vid: int):
 def log(pid: int, acao: str = None, chamada: int = None):
     conn = db.get_conn()
     # traz também o tipo e o número da chamada a que a linha pertence (quando houver)
-    q = """SELECT l.*, c.nome cand_nome, ch.tipo chamada_tipo, ch.numero chamada_numero
+    q = """SELECT l.*, c.nome cand_nome, cu.nome curso_nome,
+                  ch.tipo chamada_tipo, ch.numero chamada_numero,
+                  (SELECT cv.termo_link FROM convocacao cv
+                     WHERE cv.candidato_id=l.candidato_id AND cv.resultado='DESISTENTE'
+                     ORDER BY cv.id DESC LIMIT 1) termo_link
            FROM log_decisao l
            LEFT JOIN candidato c ON c.id=l.candidato_id
+           LEFT JOIN curso cu ON cu.id=c.curso_id
            LEFT JOIN chamada ch ON ch.id=l.chamada_id
            WHERE l.processo_id=?"""
     params = [pid]
@@ -347,9 +521,11 @@ def log(pid: int, acao: str = None, chamada: int = None):
 
 @app.get("/api/processos/{pid}/chamadas-numeros")
 def chamadas_numeros(pid: int):
-    """Números das chamadas de matrícula existentes, para popular o filtro do log."""
+    """Números DISTINTOS das chamadas de matrícula, para popular o filtro do log.
+    Como as chamadas agora são por curso, vários cursos podem ter a mesma "1ª
+    chamada"; o filtro do log é por número, então listamos cada número uma vez."""
     conn = db.get_conn()
-    rows = conn.execute("""SELECT numero FROM chamada
+    rows = conn.execute("""SELECT DISTINCT numero FROM chamada
                           WHERE processo_id=? AND tipo='MATRICULA'
                           ORDER BY numero""", (pid,)).fetchall()
     conn.close()
@@ -378,8 +554,9 @@ def salvar_remanejamento(ordem: str = Form(...)):
 @app.get("/api/candidato/{cid}")
 def candidato(cid: int):
     conn = db.get_conn()
-    c = conn.execute("""SELECT c.*, e.* FROM candidato c
+    c = conn.execute("""SELECT c.*, e.*, cu.nome curso_nome FROM candidato c
                         JOIN elegibilidade e ON e.candidato_id=c.id
+                        JOIN curso cu ON cu.id=c.curso_id
                         WHERE c.id=?""", (cid,)).fetchone()
     # histórico com o tipo e número da chamada a que cada linha pertence
     logs = conn.execute("""SELECT l.*, ch.tipo chamada_tipo, ch.numero chamada_numero
@@ -387,10 +564,16 @@ def candidato(cid: int):
                            LEFT JOIN chamada ch ON ch.id=l.chamada_id
                            WHERE l.candidato_id=?
                            ORDER BY l.id""", (cid,)).fetchall()
+    # link do termo de desistência, se o candidato desistiu (na convocação DESISTENTE)
+    termo = conn.execute("""SELECT termo_link FROM convocacao
+                           WHERE candidato_id=? AND resultado='DESISTENTE'
+                           ORDER BY id DESC LIMIT 1""", (cid,)).fetchone()
     conn.close()
     if not c:
         raise HTTPException(404)
-    return {"candidato": dict(c), "historico": [dict(l) for l in logs]}
+    d = dict(c)
+    d["termo_link"] = termo["termo_link"] if termo else None
+    return {"candidato": d, "historico": [dict(l) for l in logs]}
 
 
 if __name__ == "__main__":
