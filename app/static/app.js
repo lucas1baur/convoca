@@ -306,7 +306,7 @@ function renderHeteroGrupo(tipo, seletorTabela){
       // travado: candidato já tem resultado E o curso dele já tem chamada de matrícula
       const travado = r.resultado_hetero && r.curso_tem_chamada;
       const acoes = travado
-        ? `<span class="num travado-aviso" title="O curso já tem chamada gerada; a verificação não pode mais ser alterada">🔒 travado: curso já tem chamada</span>`
+        ? `<span class="num travado-aviso" title="O curso já tem chamada gerada; a verificação não pode mais ser alterada">🔒</span>`
         : `<div class="acoes-result acoes-compactas">
             <button class="btn-mini btn-ok" title="Homologar / deferir" onclick="resHetero(${r.candidato_id},'HOMOLOGADO')">✓</button>
             <button class="btn-mini btn-no" title="Indeferir" onclick="resHetero(${r.candidato_id},'INDEFERIDO')">✗</button>
@@ -440,7 +440,8 @@ function renderChamadas(){
     let btns;
     if (emMontagem){
       // enquanto monta, só dá para continuar a montagem (o botão some)
-      btns = `<span class="num">Montando a ${emMontagem.numero}ª chamada por consulta…</span>`;
+
+      btns = `<span class="num tag-montagem">Montando a ${emMontagem.numero}ª chamada por consulta…</span>`;
     } else if (!temChamada){
       btns = `<button class="btn-primary" onclick="gerarPrimeiraChamada(${curso.id})">Gerar 1ª chamada</button>`;
     } else {
@@ -846,21 +847,25 @@ function renderVagas(){
       return a.id - b.id;
     });
     // numera 1..N por curso
-    const linhas = vagas.map((v,i)=>`<tr>
+    const linhas = vagas.map((v,i)=>{
+      // 'atual' com nota da última matrícula só quando ela difere da atual
+      const ultMat = (v.modalidade_ultima_matricula && v.modalidade_ultima_matricula !== v.modalidade_atual)
+        ? `<div class="vaga-ultmat">últ. matrícula: ${v.modalidade_ultima_matricula}</div>` : '';
+      return `<tr>
       <td class="num">${i+1}</td>
       <td><span class="tarja t-neutro">${v.modalidade_original}</span></td>
-      <td><span class="tarja t-carimbo">${v.modalidade_atual}</span></td>
-      <td>${v.modalidade_ultima_matricula ? `<span class="tarja t-ok">${v.modalidade_ultima_matricula}</span>` : '—'}</td>
+      <td><span class="tarja t-carimbo">${v.modalidade_atual}</span>${ultMat}</td>
       <td>${v.cand_nome ? `<span class="nome-link" onclick="ficha(${v.candidato_atual_id})">${v.cand_nome}</span>` : '<span class="vazio">livre</span>'}</td>
       <td>${statusVaga(v.status, v.sem_elegivel)}</td>
       <td>${v.status==='PREENCHIDA' ? `<button class="btn-liberar" onclick="liberar(${v.id})">Liberar (pós-aulas)</button>` : '—'}</td>
-    </tr>`).join('');
+    </tr>`;
+    }).join('');
     return `
     <div class="vagas-curso-bloco" style="border-left:5px solid ${cor.borda}">
       <h3 style="color:${cor.texto}">${nome} <span class="num" style="font-weight:400">(${vagas.length} vagas)</span></h3>
       <div class="tabela-scroll">
         <table class="grid">
-          <tr><th>Vaga</th><th>Original</th><th>Atual</th><th>Últ. matrícula</th><th>Ocupante</th><th>Status</th><th>Ação</th></tr>
+          <tr><th>Vaga</th><th>Original</th><th>Atual</th><th>Ocupante</th><th>Status</th><th>Ação</th></tr>
           ${linhas}
         </table>
       </div>

@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Convoca — Controle de Chamadas</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <span class="mark">§</span>
+    <span class="mark">C</span>
     <div>
       <h1>Convoca</h1>
       <p>Convocação, matrícula e remanejamento de vagas</p>
@@ -119,9 +120,11 @@
         <h2>Situação das vagas</h2>
         <select id="vagasCursoFiltro"><option value="">Todos os cursos</option></select>
       </div>
-      <p class="hint">Cada vaga guarda a modalidade original, a atual e a da última matrícula.
-        Vagas liberadas após o início das aulas reabrem pela modalidade da última matrícula.
-        As vagas são numeradas de 1 a N por curso, agrupadas por modalidade.</p>
+      <p class="hint">Cada vaga mostra a modalidade original (como a banca criou) e a atual
+        (como está sendo oferecida, após remanejamentos). Quando uma vaga foi ocupada por uma
+        modalidade diferente da atual, isso aparece como nota (últ. matrícula), porque é por
+        ela que a vaga reabre se for liberada após o início das aulas. Vagas são numeradas de
+        1 a N por curso, agrupadas por modalidade.</p>
       <div id="vagasCursos"></div>
     </div>
   </section>

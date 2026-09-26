@@ -37,9 +37,9 @@ button,input,select{font-family:inherit; font-size:.95rem}
 }
 .brand{display:flex; gap:14px; align-items:center}
 .brand .mark{
-  font-size:2rem; line-height:1; color:var(--carimbo);
-  background:#f3f1ea; width:44px; height:44px; display:grid; place-items:center;
-  border-radius:2px; font-weight:700;
+  font-size:1.7rem; line-height:1; color:#fff;
+  background:var(--carimbo); width:44px; height:44px; display:grid; place-items:center;
+  border-radius:8px; font-weight:700;
 }
 .brand h1{margin:0; font-size:1.4rem}
 .brand p{margin:0; font-size:.8rem; color:#b9bcc2}
@@ -213,6 +213,7 @@ main{max-width:1100px; margin:0 auto; padding:28px}
   border:1px solid var(--linha); border-radius:4px;
 }
 .vagas-curso-bloco h3{margin:0 0 12px; font-size:1.05rem}
+.vaga-ultmat{font-size:.72rem; color:var(--tinta-suave); font-style:italic; margin-top:3px}
 .tabela-scroll{overflow-x:auto; -webkit-overflow-scrolling:touch}
 .curso-chamadas-bloco{
   margin-bottom:24px; padding:14px 16px; background:#fff;
