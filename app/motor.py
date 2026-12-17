@@ -264,15 +264,28 @@ def convocar_hetero(processo_id):
     chamada_id = cur.lastrowid
 
     convocados = {"PPI": [], "Q": []}
-    # para cada grupo de verificação, convoca quem figura nas suas listas
+    # Regra de convocação para a banca:
+    #   convoca quem se INSCREVEU no grupo (modalidade_inscricao = PPI ou Q) E
+    #   (foi classificado nesse grupo OU está em lista de espera).
+    # Assim, quem se inscreveu em PPI mas foi CLASSIFICADO em outra cota (ex.:
+    # inscrição LI_PPI, classificado em LI_EP) NÃO é convocado: a vaga dele já
+    # está garantida em outra cota e a condição PPI/Q não será usada.
     grupos = [("PPI", MODALIDADES_PPI), ("Q", MODALIDADES_Q)]
     for tipo, mods in grupos:
-        cond = " OR ".join(f"c.pos_{m.lower()} IS NOT NULL" for m in mods)
+        marks = ",".join("?" for _ in mods)
+        # inscrito no grupo E (classificado no grupo OU em lista de espera)
+        params = [processo_id] + list(mods) + list(mods)
         cands = cur.execute(f"""
             SELECT c.* FROM candidato c
             JOIN curso cu ON cu.id=c.curso_id
-            WHERE cu.processo_id=? AND ({cond})
-            ORDER BY c.curso_id, c.posicao_geral""", (processo_id,)).fetchall()
+            WHERE cu.processo_id=?
+              AND UPPER(c.modalidade_inscricao) IN ({marks})
+              AND (
+                    UPPER(c.situacao_banca) <> 'CLASSIFICADO'
+                    OR UPPER(c.modalidade_classificacao) IN ({marks})
+                  )
+            ORDER BY c.curso_id, c.posicao_geral""",
+            params).fetchall()
         motivo = ("Convocado antecipadamente para heteroidentificação (PPI, §9)."
                   if tipo == "PPI" else
                   "Convocado para análise documental de pertencimento (Quilombola, §9).")
