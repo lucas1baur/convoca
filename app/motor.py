@@ -266,10 +266,12 @@ def convocar_hetero(processo_id):
     convocados = {"PPI": [], "Q": []}
     # Regra de convocação para a banca:
     #   convoca quem se INSCREVEU no grupo (modalidade_inscricao = PPI ou Q) E
-    #   (foi classificado nesse grupo OU está em lista de espera).
-    # Assim, quem se inscreveu em PPI mas foi CLASSIFICADO em outra cota (ex.:
-    # inscrição LI_PPI, classificado em LI_EP) NÃO é convocado: a vaga dele já
-    # está garantida em outra cota e a condição PPI/Q não será usada.
+    #   (foi CLASSIFICADO nesse grupo OU está em LISTA DE ESPERA).
+    # Exclusões:
+    #   - quem se inscreveu em PPI mas foi classificado em outra cota (vaga já
+    #     garantida noutra cota; a condição PPI/Q não será usada);
+    #   - AUSENTES e qualquer outra situação que não seja classificado nem lista
+    #     de espera: ausente = desclassificado do processo, não entra na banca.
     grupos = [("PPI", MODALIDADES_PPI), ("Q", MODALIDADES_Q)]
     for tipo, mods in grupos:
         marks = ",".join("?" for _ in mods)
@@ -281,8 +283,9 @@ def convocar_hetero(processo_id):
             WHERE cu.processo_id=?
               AND UPPER(c.modalidade_inscricao) IN ({marks})
               AND (
-                    UPPER(c.situacao_banca) <> 'CLASSIFICADO'
-                    OR UPPER(c.modalidade_classificacao) IN ({marks})
+                    (UPPER(c.situacao_banca)='CLASSIFICADO'
+                       AND UPPER(c.modalidade_classificacao) IN ({marks}))
+                    OR UPPER(c.situacao_banca) LIKE '%ESPERA%'
                   )
             ORDER BY c.curso_id, c.posicao_geral""",
             params).fetchall()
