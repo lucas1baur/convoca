@@ -402,3 +402,27 @@ main{max-width:1100px; margin:0 auto; padding:28px}
   .brand p{font-size:.72rem}
   .grid th, .grid td{padding:7px 8px}
 }
+
+/* Resumo de contagem na aba Verificação */
+.resumo-geral{
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  padding:10px 14px; background:var(--carimbo-fundo); border-radius:3px;
+  font-size:.9rem; color:var(--tinta); margin-top:4px;
+}
+.resumo-geral b{color:var(--carimbo)}
+.resumo-geral-total b{font-size:1.15rem}
+.resumo-geral-sep{color:var(--linha)}
+.resumo-cards{
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));
+  gap:10px; margin-top:12px;
+}
+.resumo-card{
+  background:#fff; border:1px solid var(--linha); border-radius:3px;
+  padding:10px 12px;
+}
+.resumo-card-nome{
+  font-size:.78rem; font-weight:600; white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis;
+}
+.resumo-card-num{font-size:1.5rem; font-weight:700; color:var(--tinta); line-height:1.1}
+.resumo-card-det{font-size:.74rem; color:var(--tinta-suave)}

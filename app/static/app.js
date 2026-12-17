@@ -209,7 +209,50 @@ async function carregarHetero(){
     cursos.map(c=>`<option value="${c}">${c}</option>`).join('');
   sel.value = atual;
   renderHeteroAcao(status);
+  renderHeteroResumo();
   renderHetero();
+}
+
+// Resumo de quantos candidatos foram convocados para verificação: total geral
+// (PPI + Q) e a quebra por curso. Usa os dados já carregados em heteroDados.
+function renderHeteroResumo(){
+  const el = $('#heteroResumo');
+  if (!el) return;
+  if (!heteroDados.length){ el.innerHTML = ''; return; }
+
+  const totalPPI = heteroDados.filter(r=>r.tipo_verificacao==='PPI').length;
+  const totalQ   = heteroDados.filter(r=>r.tipo_verificacao==='Q').length;
+  const totalGeral = totalPPI + totalQ;
+
+  // agrupa por curso: {curso: {ppi, q}}
+  const porCurso = {};
+  heteroDados.forEach(r=>{
+    const c = r.curso_nome || '—';
+    if (!porCurso[c]) porCurso[c] = {ppi:0, q:0};
+    if (r.tipo_verificacao==='PPI') porCurso[c].ppi++;
+    else if (r.tipo_verificacao==='Q') porCurso[c].q++;
+  });
+
+  const cards = Object.keys(porCurso).sort().map(nome=>{
+    const cor = corCurso(nome);
+    const d = porCurso[nome];
+    const total = d.ppi + d.q;
+    return `<div class="resumo-card" style="border-left:4px solid ${cor.borda}">
+      <div class="resumo-card-nome" style="color:${cor.texto}" title="${nome}">${nome}</div>
+      <div class="resumo-card-num">${total}</div>
+      <div class="resumo-card-det">PPI: ${d.ppi} &middot; Q: ${d.q}</div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="resumo-geral">
+      <span class="resumo-geral-total"><b>${totalGeral}</b> convocados para verificação</span>
+      <span class="resumo-geral-sep">|</span>
+      <span><b>${totalPPI}</b> heteroidentificação (PPI)</span>
+      <span class="resumo-geral-sep">|</span>
+      <span><b>${totalQ}</b> análise documental (Q)</span>
+    </div>
+    <div class="resumo-cards">${cards}</div>`;
 }
 
 function renderHeteroAcao(status){
