@@ -15,3 +15,6 @@ venv/
 # Arquivos do sistema operacional
 .DS_Store
 Thumbs.db
+
+# Backups locais criados pela manutenção (não subir)
+.backup_*/

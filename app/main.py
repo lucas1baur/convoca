@@ -424,6 +424,7 @@ def listar_chamadas(pid: int):
         convs = conn.execute("""
             SELECT cv.id, cv.candidato_id, cv.vaga_id, cv.modalidade_convocacao,
                    cv.resultado, cv.termo_link, c.nome, c.inscricao,
+                   c.email, c.telefone,
                    v.modalidade_original, cu.nome curso_nome
             FROM convocacao cv
             JOIN candidato c ON c.id=cv.candidato_id
@@ -548,6 +549,41 @@ def salvar_remanejamento(ordem: str = Form(...)):
         raise HTTPException(status_code=400, detail="Ordem inválida (JSON malformado).")
     salvar_ordem(nova)
     return {"ok": True}
+
+
+# --------- Consulta global de candidatos -------------------------------------
+@app.get("/api/busca-candidatos")
+def busca_candidatos(q: str = ""):
+    """Busca candidatos em TODOS os processos por nome (parcial), inscrição ou CPF.
+
+    Somente leitura: não altera nada. Retorna uma linha por ocorrência do candidato
+    (a mesma pessoa pode aparecer em vários processos/cursos). O front usa o id para
+    abrir a ficha completa (que já existe em /api/candidato/{id}).
+    """
+    termo = (q or "").strip()
+    if len(termo) < 2:
+        return []
+    like = f"%{termo}%"
+    # para o CPF, compara só dígitos dos dois lados (o termo digitado e o CPF
+    # gravado), para casar com ou sem pontuação.
+    so_digitos = "".join(ch for ch in termo if ch.isdigit())
+    like_cpf = f"%{so_digitos}%" if so_digitos else "\x00sem-cpf\x00"
+    conn = db.get_conn()
+    rows = conn.execute("""
+        SELECT c.id, c.nome, c.inscricao, c.cpf, c.email, c.telefone,
+               c.situacao_banca, c.modalidade_inscricao, c.modalidade_classificacao,
+               cu.nome curso_nome, p.id processo_id, p.nome processo_nome
+        FROM candidato c
+        JOIN curso cu ON cu.id = c.curso_id
+        JOIN processo p ON p.id = cu.processo_id
+        WHERE c.nome LIKE ? COLLATE NOCASE
+           OR c.inscricao LIKE ?
+           OR REPLACE(REPLACE(REPLACE(COALESCE(c.cpf,''),'.',''),'-',''),' ','') LIKE ?
+        ORDER BY c.nome, p.id DESC
+        LIMIT 200
+    """, (like, like, like_cpf)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 
 # --------- Candidato (ficha completa) ----------------------------------------

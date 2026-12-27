@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Convoca — Controle de Chamadas</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=20261217">
+<link rel="stylesheet" href="/static/style.css?v=20261224">
 </head>
 <body>
 <header class="topbar">
@@ -28,6 +28,7 @@
   <button data-tab="painel" class="active">Painel</button>
   <button data-tab="hetero">Verificação (Hetero/Doc)</button>
   <button data-tab="chamadas">Chamadas</button>
+  <button data-tab="consultas">Consultas</button>
   <button data-tab="vagas">Vagas</button>
   <button data-tab="log">Rastreabilidade</button>
   <button data-tab="regras">Regras</button>
@@ -156,6 +157,20 @@
   </section>
 
   <!-- REGRAS -->
+  <!-- CONSULTAS (busca global de candidato) -->
+  <section id="consultas" class="tab">
+    <div class="panel">
+      <h2>Consultar candidato</h2>
+      <p class="hint">Busca em <b>todos os processos</b> por nome, número de inscrição ou CPF.
+        Clique em um resultado para ver a ficha completa do candidato (dados, situação,
+        contato e histórico).</p>
+      <div class="upload">
+        <input type="text" id="buscaCand" placeholder="Nome, inscrição ou CPF (mínimo 2 caracteres)" autocomplete="off">
+      </div>
+      <div id="buscaResultado"></div>
+    </div>
+  </section>
+
   <section id="regras" class="tab">
     <div class="panel">
       <div class="panel-head">
@@ -178,6 +193,6 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=20261217"></script>
+<script src="/static/app.js?v=20261224"></script>
 </body>
 </html>

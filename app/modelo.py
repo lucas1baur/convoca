@@ -15,9 +15,12 @@ from openpyxl.utils import get_column_letter
 from .db import MODALIDADES
 
 # Cabeçalho fixo, na ordem, exatamente com os nomes que o importador procura.
+# EMAIL e TELEFONE são opcionais (dados de contato): podem ficar em branco e não
+# interferem em nada na classificação/convocação — servem só para o contato.
 COLS_FIXAS = [
     "POSIÇÃO", "INSCRIÇÃO", "CPF", "NOME", "VAGA",
     "MODALIDADE INSCRIÇÃO", "NOTA", "SITUAÇÃO", "MODALIDADE CLASSIFICAÇÃO",
+    "EMAIL", "TELEFONE",
 ]
 
 
@@ -50,14 +53,15 @@ def gerar_modelo_bytes():
 
     # Linha 3: exemplo em cinza-itálico, para orientar o preenchimento.
     exemplo = [1, "12345", "***.***.***-**", "FULANO DE TAL (exemplo)", "Nome do Curso",
-               "LB_PPI", 85.5, "CLASSIFICADO", "LB_PPI"] + ["" for _ in MODALIDADES]
+               "LB_PPI", 85.5, "CLASSIFICADO", "LB_PPI",
+               "fulano@email.com", "(33) 99999-0000"] + ["" for _ in MODALIDADES]
     idx_lbppi = len(COLS_FIXAS) + MODALIDADES.index("LB_PPI")
     exemplo[idx_lbppi] = 1  # posição de exemplo na coluna LB_PPI
     for j, val in enumerate(exemplo, start=1):
         cc = ws.cell(3, j, val)
         cc.font = Font(italic=True, color="888888", size=9)
 
-    larguras = [9, 11, 16, 32, 22, 16, 7, 14, 18] + [8] * len(MODALIDADES)
+    larguras = [9, 11, 16, 32, 22, 16, 7, 14, 18, 26, 18] + [8] * len(MODALIDADES)
     for j, w in enumerate(larguras, start=1):
         ws.column_dimensions[get_column_letter(j)].width = w
     ws.freeze_panes = "A3"
@@ -78,7 +82,9 @@ def gerar_modelo_bytes():
          "lista de espera sem classificação.", False),
         ("6. Colunas de modalidade (AC ... V_PcD): coloque a POSIÇÃO do candidato "
          "naquela lista. Deixe em branco se ele não figura na lista.", False),
-        ("7. O sistema não recalcula nada: apenas transcreve a classificação oficial "
+        ("7. EMAIL e TELEFONE são opcionais: servem apenas para facilitar o contato "
+         "com o candidato na hora da chamada. Podem ficar em branco.", False),
+        ("8. O sistema não recalcula nada: apenas transcreve a classificação oficial "
          "da banca.", False),
         ("", False),
         ("Modalidades reconhecidas:", True),

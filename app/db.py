@@ -94,6 +94,8 @@ def init_db():
         nota REAL,
         situacao_banca TEXT,              -- CLASSIFICADO | LISTA DE ESPERA
         modalidade_classificacao TEXT,    -- modalidade em que a banca o classificou
+        email TEXT,                       -- contato (opcional) — não afeta classificação
+        telefone TEXT,                    -- contato (opcional) — não afeta classificação
         {pos_cols},
         UNIQUE(curso_id, inscricao)
     )""")
@@ -208,6 +210,17 @@ def init_db():
     cols_cv = [r["name"] for r in c.execute("PRAGMA table_info(convocacao)").fetchall()]
     if "termo_link" not in cols_cv:
         c.execute("ALTER TABLE convocacao ADD COLUMN termo_link TEXT")
+        conn.commit()
+
+    # adiciona email/telefone em candidato (dados de contato, opcionais) se um
+    # banco antigo não tiver as colunas. Não afetam classificação nem convocação:
+    # servem só para facilitar o contato com o candidato na hora da chamada.
+    cols_cand = [r["name"] for r in c.execute("PRAGMA table_info(candidato)").fetchall()]
+    if "email" not in cols_cand:
+        c.execute("ALTER TABLE candidato ADD COLUMN email TEXT")
+        conn.commit()
+    if "telefone" not in cols_cand:
+        c.execute("ALTER TABLE candidato ADD COLUMN telefone TEXT")
         conn.commit()
 
     conn.close()

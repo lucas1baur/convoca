@@ -79,9 +79,11 @@ $('#excluirProc').onclick = async ()=>{
 const tabAtiva = ()=> document.querySelector('.tabs button.active').dataset.tab;
 
 function carregarTab(tab){
-  if (!processoAtual && tab!=='regras'){ return; }
+  // 'consultas' e 'regras' não dependem de um processo selecionado.
+  if (!processoAtual && tab!=='regras' && tab!=='consultas'){ return; }
   ({painel:carregarPainel, hetero:carregarHetero, chamadas:carregarChamadas,
-    vagas:carregarVagas, log:carregarLog, regras:carregarRegras}[tab] || (()=>{}))();
+    vagas:carregarVagas, log:carregarLog, regras:carregarRegras,
+    consultas:carregarConsultas}[tab] || (()=>{}))();
 }
 
 // Gera uma cor estável a partir do nome do curso (mesma cor sempre para o mesmo
@@ -448,6 +450,35 @@ async function carregarChamadas(){
   renderChamadas();
 }
 
+// Copia os contatos dos convocados de uma chamada para a área de transferência,
+// em formato tabular (cola direto no Excel/Sheets ou numa mensagem). Exclui os
+// DESISTENTES (não são convocações reais). Ajuda no contato da chamada.
+window.copiarContatos = async (chamadaId)=>{
+  if (!chamadasDados) return;
+  const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
+  if (!ch){ toast('Chamada não encontrada.', true); return; }
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
+  if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
+  const cab = ['Nome','Inscrição','Curso','Modalidade','E-mail','Telefone'];
+  const linhas = convs.map(cv=>[
+    cv.nome||'', cv.inscricao||'', cv.curso_nome||'',
+    cv.modalidade_convocacao||'', cv.email||'', cv.telefone||''
+  ].join('\t'));
+  const texto = [cab.join('\t'), ...linhas].join('\n');
+  const semContato = convs.filter(cv=>!cv.email && !cv.telefone).length;
+  try {
+    await navigator.clipboard.writeText(texto);
+    let msg = `${convs.length} contato(s) copiado(s). Cole no Excel, Sheets ou numa mensagem.`;
+    if (semContato) msg += ` (${semContato} sem e-mail/telefone cadastrado)`;
+    toast(msg);
+  } catch(e){
+    // fallback: mostra o texto num modal para copiar manualmente
+    modal(`<h2>Contatos da ${ch.numero}ª chamada</h2>
+      <p class="hint">Não consegui copiar automaticamente. Selecione o texto abaixo e copie (Ctrl+C):</p>
+      <textarea style="width:100%;height:240px;font-family:monospace;font-size:.8rem">${texto.replace(/</g,'&lt;')}</textarea>`);
+  }
+};
+
 function renderChamadas(){
   const {chs, cursos} = chamadasDados;
   const cont = $('#chamadasLista');
@@ -508,6 +539,7 @@ function renderChamadas(){
           </div>
           <div class="chamada-acoes">
             <span class="chamada-data">${dataBR(ch.criado_em)}</span>
+            <button class="btn-ghost" title="Copiar nome, inscrição, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">📋 Copiar contatos</button>
             ${btnHomologar}
             ${ch.excluivel ? `<button class="btn-excluir" onclick="excluirChamada(${ch.id}, ${ch.numero})">－ Excluir chamada</button>` : ''}
           </div>
@@ -1064,6 +1096,48 @@ window.salvarRegras = async ()=>{
   carregarRegras();
 };
 
+// ---- Consultas (busca global de candidato) ----
+let buscaTimer = null;
+function carregarConsultas(){
+  const inp = $('#buscaCand');
+  if (!inp) return;
+  // evita religar o listener a cada troca de aba
+  if (!inp.dataset.ligado){
+    inp.dataset.ligado = '1';
+    inp.addEventListener('input', ()=>{
+      clearTimeout(buscaTimer);
+      buscaTimer = setTimeout(()=>buscarCandidatos(inp.value), 300);
+    });
+  }
+  inp.focus();
+}
+
+async function buscarCandidatos(q){
+  const alvo = $('#buscaResultado');
+  const termo = (q||'').trim();
+  if (termo.length < 2){ alvo.innerHTML = ''; return; }
+  let lista;
+  try { lista = await api('/api/busca-candidatos?q='+encodeURIComponent(termo)); }
+  catch(e){ alvo.innerHTML = '<p class="vazio">Erro na busca.</p>'; return; }
+  if (!lista.length){ alvo.innerHTML = '<p class="vazio">Nenhum candidato encontrado.</p>'; return; }
+  const linhas = lista.map(c=>{
+    const contato = [c.email, c.telefone].filter(Boolean).join(' · ') || '—';
+    return `<tr>
+      <td><span class="nome-link" onclick="ficha(${c.id})">${c.nome}</span></td>
+      <td class="num">${c.inscricao||'—'}</td>
+      <td>${c.curso_nome||'—'}</td>
+      <td>${c.processo_nome||'—'}</td>
+      <td>${c.situacao_banca||'—'}</td>
+      <td>${contato}</td></tr>`;
+  }).join('');
+  alvo.innerHTML = `
+    <p class="hint" style="margin:10px 0 6px">${lista.length} resultado(s)${lista.length>=200?' (mostrando os 200 primeiros)':''}:</p>
+    <div class="tabela-scroll"><table class="grid">
+      <tr><th>Candidato</th><th>Inscrição</th><th>Curso</th><th>Processo</th><th>Situação</th><th>Contato</th></tr>
+      ${linhas}
+    </table></div>`;
+}
+
 // ---- Ficha do candidato ----
 window.ficha = async (id)=>{
   const d = await api(`/api/candidato/${id}`);
@@ -1080,6 +1154,8 @@ window.ficha = async (id)=>{
     <h2>${c.nome}</h2>
     <div class="ficha-linha"><span>Curso</span><span>${c.curso_nome||'—'}</span></div>
     <div class="ficha-linha"><span>Inscrição</span><span>${c.inscricao}</span></div>
+    <div class="ficha-linha"><span>E-mail</span><span>${c.email||'—'}</span></div>
+    <div class="ficha-linha"><span>Telefone</span><span>${c.telefone||'—'}</span></div>
     <div class="ficha-linha"><span>Situação banca</span><span>${c.situacao_banca}</span></div>
     <div class="ficha-linha"><span>Modalidade inscrição</span><span>${c.modalidade_inscricao||'—'}</span></div>
     <div class="ficha-linha"><span>Modalidade classificação</span><span>${c.modalidade_classificacao||'—'}</span></div>

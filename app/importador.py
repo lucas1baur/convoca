@@ -42,6 +42,11 @@ COLMAP = {
     "NOTA": "nota",
     "SITUAÇÃO": "situacao_banca",
     "MODALIDADE CLASSIFICAÇÃO": "modalidade_classificacao",
+    # Colunas de contato (opcionais). Planilhas antigas sem elas continuam
+    # importando normalmente — o campo apenas fica vazio.
+    "EMAIL": "email",
+    "E-MAIL": "email",
+    "TELEFONE": "telefone",
 }
 
 
@@ -111,6 +116,8 @@ def previa(caminho_xlsx):
             "nota": _to_float(ws.cell(r, header["nota"]).value) if "nota" in header else None,
             "situacao_banca": str(ws.cell(r, header["situacao_banca"]).value).strip() if "situacao_banca" in header else None,
             "modalidade_classificacao": _canonica(ws.cell(r, header["modalidade_classificacao"]).value) if "modalidade_classificacao" in header else None,
+            "email": (str(ws.cell(r, header["email"]).value).strip() or None) if ("email" in header and ws.cell(r, header["email"]).value is not None) else None,
+            "telefone": (str(ws.cell(r, header["telefone"]).value).strip() or None) if ("telefone" in header and ws.cell(r, header["telefone"]).value is not None) else None,
             "posicoes": {m: _to_int(ws.cell(r, col).value) for m, col in pos_cols.items()},
         }
         linhas.append(reg)
@@ -164,11 +171,12 @@ def importar(caminho_xlsx, processo_id, curso_nome=None, curso_codigo=None):
         for l in linhas_curso:
             pos_vals = [l["posicoes"].get(m) for m in MODALIDADES]
             campos = ("curso_id, posicao_geral, inscricao, cpf, nome, modalidade_inscricao, "
-                      "nota, situacao_banca, modalidade_classificacao, " + ", ".join(pos_fields))
-            marks = ",".join("?" * (9 + len(pos_fields)))
+                      "nota, situacao_banca, modalidade_classificacao, email, telefone, "
+                      + ", ".join(pos_fields))
+            marks = ",".join("?" * (11 + len(pos_fields)))
             vals = [curso_id, l["posicao_geral"], l["inscricao"], l["cpf"], l["nome"],
                     l["modalidade_inscricao"], l["nota"], l["situacao_banca"],
-                    l["modalidade_classificacao"]] + pos_vals
+                    l["modalidade_classificacao"], l.get("email"), l.get("telefone")] + pos_vals
             try:
                 c.execute(f"INSERT INTO candidato ({campos}) VALUES ({marks})", vals)
                 cand_id = c.lastrowid
