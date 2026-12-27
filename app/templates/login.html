@@ -36,9 +36,11 @@
     <div class="mark">C</div>
     <h1>Convoca</h1>
     <p class="sub">Controle de chamadas do processo seletivo</p>
-    <div id="erroMsg" class="erro" style="display:none">Senha incorreta. Tente novamente.</div>
-    <label for="senha">Senha de acesso</label>
-    <input type="password" id="senha" name="senha" autofocus required>
+    <div id="erroMsg" class="erro" style="display:none">Usuário ou senha incorretos. Tente novamente.</div>
+    <label for="usuario">Usuário</label>
+    <input type="text" id="usuario" name="usuario" autocomplete="username" autofocus required>
+    <label for="senha">Senha</label>
+    <input type="password" id="senha" name="senha" autocomplete="current-password" required>
     <button type="submit" class="btn-primary">Entrar</button>
   </form>
 </div>

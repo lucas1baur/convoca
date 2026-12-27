@@ -18,10 +18,16 @@ from fastapi.responses import Response
 BASE = Path(__file__).resolve().parent
 app = FastAPI(title="Convoca — Controle de Chamadas do Processo Seletivo")
 
-# ------- Autenticação (senha única) ------------------------------------------
-# A senha vem da variável de ambiente CONVOCA_SENHA (nunca fica no código).
-# Localmente, se não definida, cai num padrão só para desenvolvimento.
-SENHA = os.environ.get("CONVOCA_SENHA", "trocar-esta-senha")
+# ------- Autenticação (usuários + admin fixo) --------------------------------
+# O ADMIN FIXO vem sempre das variáveis de ambiente e não pode ser apagado nem
+# desativado pela tela de usuários. É a garantia contra lockout: mesmo que o
+# banco perca os usuários, dá para entrar com ele. Os demais usuários ficam no
+# banco (tabela usuario), com senha guardada apenas como hash.
+#   CONVOCA_ADMIN_USER  (padrão 'admin')
+#   CONVOCA_ADMIN_SENHA (padrão de desenvolvimento; TROCAR no Render)
+ADMIN_USER = os.environ.get("CONVOCA_ADMIN_USER", "admin").strip()
+ADMIN_SENHA = os.environ.get("CONVOCA_ADMIN_SENHA",
+                             os.environ.get("CONVOCA_SENHA", "trocar-esta-senha"))
 # Chave para assinar o cookie de sessão. No Render, defina CONVOCA_SECRET;
 # se não houver, geramos uma aleatória a cada início.
 SECRET = os.environ.get("CONVOCA_SECRET", secrets.token_hex(32))
@@ -30,13 +36,59 @@ SECRET = os.environ.get("CONVOCA_SECRET", secrets.token_hex(32))
 _LIBERADOS = ("/login", "/static", "/favicon.ico")
 
 
+def _ip(request: Request):
+    return request.client.host if request.client else None
+
+
+def autenticar(username, senha):
+    """Valida credenciais. Retorna dict {username, perfil, nome} ou None.
+
+    Checa primeiro o admin fixo (env); depois a tabela de usuários (só ativos).
+    """
+    username = (username or "").strip()
+    if not username:
+        return None
+    # admin fixo (env) — comparação em tempo constante
+    if (username.lower() == ADMIN_USER.lower()
+            and secrets.compare_digest(senha or "", ADMIN_SENHA)):
+        return {"username": ADMIN_USER, "perfil": "admin", "nome": "Administrador"}
+    # usuários do banco
+    u = db.buscar_usuario(username)
+    if u and u.get("ativo") and db.verificar_senha(senha or "", u["senha_hash"]):
+        return {"username": u["username"], "perfil": u["perfil"], "nome": u.get("nome")}
+    return None
+
+
+def usuario_atual(request: Request):
+    """Dados do usuário logado a partir da sessão (ou None)."""
+    u = request.session.get("usuario")
+    return u if isinstance(u, dict) else None
+
+
+def eh_admin(request: Request):
+    u = usuario_atual(request)
+    return bool(u and u.get("perfil") == "admin")
+
+
+def exigir_admin(request: Request):
+    """Levanta 403 se o usuário logado não for admin. Use nas rotas destrutivas."""
+    if not eh_admin(request):
+        raise HTTPException(status_code=403,
+                            detail="Ação restrita ao administrador.")
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """Exige login para tudo, exceto os caminhos liberados. Precisa ser adicionado
     ANTES do SessionMiddleware para que, na execução, rode DEPOIS dele (e assim
     request.session já exista)."""
     async def dispatch(self, request: Request, call_next):
         caminho = request.url.path
-        if caminho.startswith(_LIBERADOS) or request.session.get("autenticado"):
+        u = request.session.get("usuario")
+        if caminho.startswith(_LIBERADOS) or u:
+            # define o autor da ação no motor (para o log registrar quem fez).
+            # Vale para toda a vida desta requisição (contextvar).
+            if isinstance(u, dict):
+                motor.definir_autor(u.get("username"))
             return await call_next(request)
         if caminho.startswith("/api/"):
             return JSONResponse({"detail": "Não autenticado."}, status_code=401)
@@ -60,17 +112,95 @@ def login_page():
 
 
 @app.post("/login")
-async def login_submit(request: Request, senha: str = Form(...)):
-    if secrets.compare_digest(senha, SENHA):
-        request.session["autenticado"] = True
+async def login_submit(request: Request, usuario: str = Form(""), senha: str = Form(...)):
+    dados = autenticar(usuario, senha)
+    if dados:
+        request.session["usuario"] = dados
+        db.registrar_acesso(dados["username"], "LOGIN_OK", _ip(request))
         return RedirectResponse(url="/", status_code=303)
+    # registra a tentativa falha (com o usuário tentado, se houver)
+    db.registrar_acesso((usuario or "").strip() or None, "LOGIN_FALHA", _ip(request))
     return RedirectResponse(url="/login?erro=1", status_code=303)
 
 
 @app.get("/logout")
 def logout(request: Request):
+    u = usuario_atual(request)
+    if u:
+        db.registrar_acesso(u["username"], "LOGOUT", _ip(request))
     request.session.clear()
     return RedirectResponse(url="/login", status_code=303)
+
+
+@app.get("/api/eu")
+def eu(request: Request):
+    """Quem sou eu: usado pelo front para mostrar o nome e esconder botões de admin."""
+    u = usuario_atual(request)
+    if not u:
+        raise HTTPException(401)
+    return {"username": u["username"], "nome": u.get("nome"), "perfil": u["perfil"]}
+
+
+# --------- Gestão de usuários (somente admin) --------------------------------
+@app.get("/api/usuarios")
+def usuarios_listar(request: Request):
+    exigir_admin(request)
+    # o admin fixo (env) não fica no banco; mostramos ele no topo, marcado, para
+    # o admin saber que ele existe (mas não dá para editá-lo/apagá-lo aqui).
+    fixo = {"id": None, "username": ADMIN_USER, "nome": "Administrador (fixo)",
+            "perfil": "admin", "ativo": 1, "fixo": True}
+    return [fixo] + [{**u, "fixo": False} for u in db.listar_usuarios()]
+
+
+@app.post("/api/usuarios")
+def usuarios_criar(request: Request, username: str = Form(...), senha: str = Form(...),
+                   nome: str = Form(""), perfil: str = Form("operador")):
+    exigir_admin(request)
+    if username.strip().lower() == ADMIN_USER.lower():
+        raise HTTPException(status_code=400,
+                            detail="Esse nome é reservado ao administrador fixo.")
+    try:
+        db.criar_usuario(username, nome, senha, perfil)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/usuarios/{user_id}")
+def usuarios_atualizar(user_id: int, request: Request, nome: str = Form(None),
+                       perfil: str = Form(None), ativo: str = Form(None),
+                       senha: str = Form(None)):
+    """Atualiza nome, perfil, ativo e/ou senha de um usuário do banco. Cada campo
+    só é alterado se vier preenchido. Impede o admin de rebaixar/desativar a si
+    mesmo (evita se trancar para fora da gestão)."""
+    exigir_admin(request)
+    eu_ = usuario_atual(request)
+    alvo = next((u for u in db.listar_usuarios() if u["id"] == user_id), None)
+    if not alvo:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    # trava: o admin logado não pode se auto-rebaixar nem se auto-desativar
+    if eu_ and eu_["username"].lower() == alvo["username"].lower():
+        if perfil is not None and perfil != "admin":
+            raise HTTPException(status_code=400,
+                                detail="Você não pode rebaixar o próprio perfil.")
+        if ativo is not None and str(ativo) not in ("1", "true", "True"):
+            raise HTTPException(status_code=400,
+                                detail="Você não pode desativar a si mesmo.")
+    ativo_val = None if ativo is None else str(ativo) in ("1", "true", "True")
+    senha_val = (senha or "").strip() or None  # senha vazia = não troca
+    try:
+        db.atualizar_usuario(user_id, nome=nome, perfil=perfil,
+                             ativo=ativo_val, senha=senha_val)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
+
+
+# --------- Registro de acesso (auditoria, somente admin) ---------------------
+@app.get("/api/acessos")
+def acessos_listar(request: Request):
+    exigir_admin(request)
+    return db.listar_acessos()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -100,10 +230,11 @@ def criar_processo(nome: str = Form(...)):
 
 
 @app.post("/api/processos/{pid}/excluir")
-def excluir_processo(pid: int):
+def excluir_processo(pid: int, request: Request):
     """Apaga o processo e TUDO que depende dele (cursos, candidatos, elegibilidade,
     vagas, chamadas, convocações, log). Operação irreversível. Apaga na ordem das
     tabelas filhas para a pai, para respeitar as chaves estrangeiras."""
+    exigir_admin(request)
     conn = db.get_conn()
     cur = conn.cursor()
     proc = cur.execute("SELECT * FROM processo WHERE id=?", (pid,)).fetchone()
@@ -155,11 +286,12 @@ def cursos(pid: int):
 
 
 @app.post("/api/curso/{curso_id}/excluir")
-def excluir_curso(curso_id: int):
+def excluir_curso(curso_id: int, request: Request):
     """Exclui um curso e seus candidatos/vagas. Só é permitido enquanto aquele
     curso ainda NÃO tem chamada de matrícula gerada (a hetero, sendo do processo
     inteiro, não bloqueia). Se já há chamada de matrícula com candidatos desse
     curso, a exclusão é recusada."""
+    exigir_admin(request)
     conn = db.get_conn()
     cur = conn.cursor()
     curso = cur.execute("SELECT * FROM curso WHERE id=?", (curso_id,)).fetchone()
@@ -247,7 +379,8 @@ def hetero_convocar(pid: int):
 
 
 @app.post("/api/processos/{pid}/hetero/excluir")
-def hetero_excluir(pid: int):
+def hetero_excluir(pid: int, request: Request):
+    exigir_admin(request)
     try:
         return motor.excluir_hetero(pid)
     except ValueError as e:
@@ -457,7 +590,8 @@ def convocacao_corrigir(cid: int):
 
 
 @app.post("/api/chamada/{chamada_id}/excluir")
-def chamada_excluir(chamada_id: int):
+def chamada_excluir(chamada_id: int, request: Request):
+    exigir_admin(request)
     try:
         return motor.excluir_chamada(chamada_id)
     except ValueError as e:
@@ -541,8 +675,9 @@ def remanejamento():
 
 
 @app.post("/api/remanejamento")
-def salvar_remanejamento(ordem: str = Form(...)):
+def salvar_remanejamento(request: Request, ordem: str = Form(...)):
     """Recebe a ordem editada como JSON {origem: [destinos]} e regrava."""
+    exigir_admin(request)
     try:
         nova = json.loads(ordem)
     except json.JSONDecodeError:

@@ -13,8 +13,21 @@ Implementa as regras da Especificação Funcional:
 O motor NUNCA reclassifica: só lê a classificação original e decide elegibilidade.
 """
 
+import contextvars
 from .db import get_conn, MODALIDADES_PPI, MODALIDADES_Q, MODALIDADES_VERIFICACAO
 from .remanejamento import get_ordem_vigente
+
+# Autor da ação em curso (username do usuário logado). A rota define isso antes
+# de chamar o motor, e o _log grava junto de cada registro. Usamos contextvars
+# para não precisar passar o autor por todas as assinaturas do motor. Em ações
+# automticas/sem usuário (ex.: scripts), fica None = 'não informado'.
+_autor_atual = contextvars.ContextVar("autor_atual", default=None)
+
+
+def definir_autor(username):
+    """Define o autor da ação em curso (chamado pelas rotas). Devolve o token
+    para reset, embora na prática cada requisição tenha seu próprio contexto."""
+    return _autor_atual.set(username)
 
 
 def _cadeia_remanejamento(ordem, modalidade):
@@ -220,9 +233,10 @@ def gerar_primeira_chamada(processo_id, curso_id):
 # ----------------------------------------------------------------------------- 
 def _log(conn, processo_id, chamada_id, cand_id, vaga_id, modalidade, acao, motivo):
     conn.execute("""INSERT INTO log_decisao
-        (processo_id, chamada_id, candidato_id, vaga_id, modalidade, acao, motivo)
-        VALUES (?,?,?,?,?,?,?)""",
-        (processo_id, chamada_id, cand_id, vaga_id, modalidade, acao, motivo))
+        (processo_id, chamada_id, candidato_id, vaga_id, modalidade, acao, motivo, autor)
+        VALUES (?,?,?,?,?,?,?,?)""",
+        (processo_id, chamada_id, cand_id, vaga_id, modalidade, acao, motivo,
+         _autor_atual.get()))
 
 
 def _pos(cand, modalidade):

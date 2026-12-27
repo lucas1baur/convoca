@@ -426,3 +426,21 @@ main{max-width:1100px; margin:0 auto; padding:28px}
 }
 .resumo-card-num{font-size:1.5rem; font-weight:700; color:var(--tinta); line-height:1.1}
 .resumo-card-det{font-size:.74rem; color:var(--tinta-suave)}
+
+/* ---- Acesso / perfis de usuário ---- */
+/* Esconde as ações só-admin quando o usuário logado é operador. A classe
+   perfil-operador é posta no <body> pelo boot() conforme /api/eu. */
+body.perfil-operador .so-admin { display: none !important; }
+
+.usuario-atual{
+  font-size:.82rem; color:var(--tinta-suave); margin-right:6px;
+  white-space:nowrap; align-self:center;
+}
+
+/* Campos de formulário dentro de modais (novo usuário etc.) */
+.form-campo{ margin-bottom:12px; }
+.form-campo label{ display:block; font-size:.8rem; color:var(--tinta-suave); margin-bottom:4px; }
+.form-campo input, .form-campo select{
+  width:100%; padding:9px 10px; border:1px solid var(--linha); border-radius:2px;
+  font-size:.95rem; box-sizing:border-box;
+}

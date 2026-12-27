@@ -1,5 +1,7 @@
 // Convoca — lógica do frontend
 let processoAtual = null;
+let EU = null;   // {username, nome, perfil} do usuário logado
+const ehAdmin = ()=> !!(EU && EU.perfil === 'admin');
 
 const $ = s => document.querySelector(s);
 const api = async (url, opts) => {
@@ -18,6 +20,11 @@ function dataBR(s){
   if (!m) return s;
   const [, ano, mes, dia, hh, mm] = m;
   return `${dia}/${mes}/${ano} ${hh}:${mm}`;
+}
+
+// Sufixo " · por fulano" para o log; legados (autor nulo) viram 'autor não informado'.
+function autorTag(autor){
+  return autor ? ` · por ${autor}` : ' · autor não informado';
 }
 
 function toast(msg, erro=false){
@@ -51,6 +58,7 @@ async function carregarProcessos(){
   carregarTab('painel');
 }
 $('#processoSel').onchange = e => { processoAtual = +e.target.value; carregarTab(tabAtiva()); };
+$('#btnConsultar').onclick = ()=> abrirConsulta();
 $('#novoProc').onclick = async ()=>{
   const nome = prompt('Nome do processo seletivo (ex.: PS 1048/2025 — Enfermagem):');
   if (!nome) return;
@@ -79,11 +87,11 @@ $('#excluirProc').onclick = async ()=>{
 const tabAtiva = ()=> document.querySelector('.tabs button.active').dataset.tab;
 
 function carregarTab(tab){
-  // 'consultas' e 'regras' não dependem de um processo selecionado.
-  if (!processoAtual && tab!=='regras' && tab!=='consultas'){ return; }
+  // 'regras' e 'admin' não dependem de um processo selecionado.
+  if (!processoAtual && tab!=='regras' && tab!=='admin'){ return; }
   ({painel:carregarPainel, hetero:carregarHetero, chamadas:carregarChamadas,
     vagas:carregarVagas, log:carregarLog, regras:carregarRegras,
-    consultas:carregarConsultas}[tab] || (()=>{}))();
+    admin:carregarAdmin}[tab] || (()=>{}))();
 }
 
 // Gera uma cor estável a partir do nome do curso (mesma cor sempre para o mesmo
@@ -132,7 +140,7 @@ async function carregarPainel(){
     const cor = corCurso(c.nome);
     const podeExcluir = !c.tem_chamada;
     const btnExcluir = podeExcluir
-      ? `<button class="btn-excluir-curso" onclick="excluirCurso(${c.id}, '${c.nome.replace(/'/g,"\\'")}')">Excluir curso</button>`
+      ? `<button class="btn-excluir-curso so-admin" onclick="excluirCurso(${c.id}, '${c.nome.replace(/'/g,"\\'")}')">Excluir curso</button>`
       : `<span class="num" title="Já tem chamada de matrícula gerada">bloqueado (tem chamada)</span>`;
     return `
     <div class="curso-card" style="border-left:5px solid ${cor.borda};background:${cor.fundo}">
@@ -262,7 +270,7 @@ function renderHeteroAcao(status){
   if (!status.convocada){
     acao.innerHTML = `<button class="btn-primary" onclick="convocarHetero()">Convocar para verificação (PPI + Q)</button>`;
   } else if (status.pode_refazer){
-    acao.innerHTML = `<button class="btn-excluir" onclick="refazerHetero()">↺ Refazer convocação</button>`;
+    acao.innerHTML = `<button class="btn-excluir so-admin" onclick="refazerHetero()">↺ Refazer convocação</button>`;
   } else {
     acao.innerHTML = `<span class="num" title="A 1ª chamada já foi gerada">verificação concluída</span>`;
   }
@@ -541,7 +549,7 @@ function renderChamadas(){
             <span class="chamada-data">${dataBR(ch.criado_em)}</span>
             <button class="btn-ghost" title="Copiar nome, inscrição, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">📋 Copiar contatos</button>
             ${btnHomologar}
-            ${ch.excluivel ? `<button class="btn-excluir" onclick="excluirChamada(${ch.id}, ${ch.numero})">－ Excluir chamada</button>` : ''}
+            ${ch.excluivel ? `<button class="btn-excluir so-admin" onclick="excluirChamada(${ch.id}, ${ch.numero})">－ Excluir chamada</button>` : ''}
           </div>
         </header>
         <div class="tabela-scroll">
@@ -1010,7 +1018,7 @@ function renderLog(){
     <div class="log-item">
       <div><span class="log-acao a-${l.acao}">${l.acao.replace(/_/g,' ')}</span></div>
       <div class="log-motivo">${l.cand_nome?`<b>${l.cand_nome}</b>${cursoTag} — `:''}${l.motivo}${sufixoChamada}${termoTag}
-        <div class="num" style="font-size:.75rem;color:var(--tinta-suave)">${dataBR(l.criado_em)}</div>
+        <div class="num" style="font-size:.75rem;color:var(--tinta-suave)">${dataBR(l.criado_em)}${autorTag(l.autor)}</div>
       </div>
     </div>`;
   }).join('');
@@ -1077,7 +1085,7 @@ function renderRegras(){
   $('#regrasAcoes').innerHTML = regrasEditando
     ? `<button class="btn-primary" onclick="salvarRegras()">Salvar alterações</button>
        <button class="btn-ghost" onclick="carregarRegras()">Cancelar</button>`
-    : `<button class="btn-ghost" onclick="editarRegras()">Editar tabela</button>`;
+    : `<button class="btn-ghost so-admin" onclick="editarRegras()">Editar tabela</button>`;
 }
 
 window.editarRegras = ()=>{ regrasEditando = true; renderRegras(); };
@@ -1096,24 +1104,126 @@ window.salvarRegras = async ()=>{
   carregarRegras();
 };
 
-// ---- Consultas (busca global de candidato) ----
-let buscaTimer = null;
-function carregarConsultas(){
-  const inp = $('#buscaCand');
-  if (!inp) return;
-  // evita religar o listener a cada troca de aba
-  if (!inp.dataset.ligado){
-    inp.dataset.ligado = '1';
-    inp.addEventListener('input', ()=>{
-      clearTimeout(buscaTimer);
-      buscaTimer = setTimeout(()=>buscarCandidatos(inp.value), 300);
-    });
-  }
-  inp.focus();
+// ---- Administração: usuários + registro de acesso (só admin) ----
+async function carregarAdmin(){
+  if (!ehAdmin()) return;  // defesa extra (o backend também barra)
+  await Promise.all([renderUsuarios(), renderAcessos()]);
 }
+
+async function renderUsuarios(){
+  let us;
+  try { us = await api('/api/usuarios'); }
+  catch(e){ $('#usuariosTabela').innerHTML = '<tr><td>Sem acesso.</td></tr>'; return; }
+  const linhas = us.map(u=>{
+    const papel = u.perfil === 'admin' ? 'Administrador' : 'Operador';
+    const estado = u.ativo ? '<span class="tarja t-ok">ativo</span>' : '<span class="tarja t-erro">inativo</span>';
+    if (u.fixo){
+      return `<tr>
+        <td>${u.username}</td><td>${u.nome||'—'}</td><td>${papel}</td>
+        <td><span class="tarja t-carimbo">fixo</span></td>
+        <td><span class="num" title="Configurado no servidor; não editável por aqui">—</span></td></tr>`;
+    }
+    const acaoAtivar = u.ativo
+      ? `<button class="btn-mini btn-no" title="Desativar" onclick="alterarUsuario(${u.id},{ativo:'0'})">Desativar</button>`
+      : `<button class="btn-mini btn-ok" title="Reativar" onclick="alterarUsuario(${u.id},{ativo:'1'})">Reativar</button>`;
+    return `<tr>
+      <td>${u.username}</td><td>${u.nome||'—'}</td><td>${papel}</td><td>${estado}</td>
+      <td class="acoes-consulta">
+        <button class="btn-mini" title="Trocar senha" onclick="trocarSenhaUsuario(${u.id}, '${(u.username||'').replace(/'/g,"\\'")}')">Senha</button>
+        <button class="btn-mini" title="Alternar perfil admin/operador" onclick="alterarUsuario(${u.id},{perfil:'${u.perfil==='admin'?'operador':'admin'}'})">→ ${u.perfil==='admin'?'Operador':'Admin'}</button>
+        ${acaoAtivar}
+      </td></tr>`;
+  }).join('');
+  $('#usuariosTabela').innerHTML =
+    `<tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Situação</th><th>Ações</th></tr>${linhas}`;
+}
+
+window.novoUsuario = ()=>{
+  modal(`
+    <h2>Novo usuário</h2>
+    <div class="form-campo"><label>Usuário (login)</label>
+      <input type="text" id="nuUsername" autocomplete="off"></div>
+    <div class="form-campo"><label>Nome (opcional)</label>
+      <input type="text" id="nuNome" autocomplete="off"></div>
+    <div class="form-campo"><label>Senha (mínimo 6 caracteres)</label>
+      <input type="password" id="nuSenha" autocomplete="new-password"></div>
+    <div class="form-campo"><label>Perfil</label>
+      <select id="nuPerfil"><option value="operador">Operador</option><option value="admin">Administrador</option></select></div>
+    <button class="btn-primary" onclick="salvarNovoUsuario()">Criar usuário</button>
+  `);
+  setTimeout(()=>$('#nuUsername').focus(), 50);
+};
+
+window.salvarNovoUsuario = async ()=>{
+  const body = form({
+    username: $('#nuUsername').value.trim(),
+    nome: $('#nuNome').value.trim(),
+    senha: $('#nuSenha').value,
+    perfil: $('#nuPerfil').value,
+  });
+  try {
+    await api('/api/usuarios', {method:'POST', body});
+    fecharModal(); toast('Usuário criado.'); renderUsuarios();
+  } catch(e){ toast(detalhe(e), true); }
+};
+
+window.alterarUsuario = async (id, campos)=>{
+  try {
+    await api('/api/usuarios/'+id, {method:'POST', body:form(campos)});
+    toast('Usuário atualizado.'); renderUsuarios();
+  } catch(e){ toast(detalhe(e), true); }
+};
+
+window.trocarSenhaUsuario = (id, username)=>{
+  const nova = prompt(`Nova senha para “${username}” (mínimo 6 caracteres):`);
+  if (nova === null) return;
+  if (nova.length < 6){ toast('A senha deve ter ao menos 6 caracteres.', true); return; }
+  alterarUsuario(id, {senha: nova});
+};
+
+async function renderAcessos(){
+  let acc;
+  try { acc = await api('/api/acessos'); }
+  catch(e){ $('#acessosTabela').innerHTML = '<tr><td>Sem acesso.</td></tr>'; return; }
+  if (!acc.length){ $('#acessosTabela').innerHTML = '<tr><td class="vazio">Sem registros.</td></tr>'; return; }
+  const rotulo = {LOGIN_OK:'Entrou', LOGOUT:'Saiu', LOGIN_FALHA:'Falha de login'};
+  const classe = {LOGIN_OK:'t-ok', LOGOUT:'t-neutro', LOGIN_FALHA:'t-erro'};
+  const linhas = acc.map(a=>`<tr>
+    <td>${dataBR(a.criado_em)}</td>
+    <td>${a.username||'—'}</td>
+    <td><span class="tarja ${classe[a.evento]||'t-neutro'}">${rotulo[a.evento]||a.evento}</span></td>
+    <td class="num">${a.ip||'—'}</td></tr>`).join('');
+  $('#acessosTabela').innerHTML =
+    `<tr><th>Data/hora</th><th>Usuário</th><th>Evento</th><th>IP</th></tr>${linhas}`;
+}
+
+// extrai o 'detail' de um erro da API (que vem como texto JSON do fetch)
+function detalhe(e){
+  try { return JSON.parse(e.message).detail || e.message; } catch(_){ return e.message; }
+}
+
+// ---- Consultas (busca global de candidato, no modal do topo) ----
+let buscaTimer = null;
+window.abrirConsulta = ()=>{
+  modal(`
+    <h2>Consultar candidato</h2>
+    <p class="hint" style="margin:2px 0 10px">Busca em <b>todos os processos</b> por nome,
+      número de inscrição ou CPF. Clique em um resultado para ver a ficha completa.</p>
+    <input type="text" id="buscaCand" placeholder="Nome, inscrição ou CPF (mínimo 2 caracteres)"
+           autocomplete="off" style="width:100%;padding:10px;font-size:1rem;box-sizing:border-box">
+    <div id="buscaResultado" style="margin-top:10px"></div>
+  `);
+  const inp = $('#buscaCand');
+  inp.addEventListener('input', ()=>{
+    clearTimeout(buscaTimer);
+    buscaTimer = setTimeout(()=>buscarCandidatos(inp.value), 300);
+  });
+  setTimeout(()=>inp.focus(), 50);
+};
 
 async function buscarCandidatos(q){
   const alvo = $('#buscaResultado');
+  if (!alvo) return;  // modal pode ter sido fechado
   const termo = (q||'').trim();
   if (termo.length < 2){ alvo.innerHTML = ''; return; }
   let lista;
@@ -1169,9 +1279,29 @@ window.ficha = async (id)=>{
     ${d.historico.length ? d.historico.map(h=>{
       const sufixoChamada = (h.chamada_tipo === 'MATRICULA' && h.chamada_numero)
         ? ` <span class="log-chamada">(${h.chamada_numero}ª chamada)</span>` : '';
-      return `<div class="log-item"><div><span class="log-acao a-${h.acao}">${h.acao.replace(/_/g,' ')}</span></div><div>${h.motivo}${sufixoChamada}<div class="num" style="font-size:.72rem;color:var(--tinta-suave)">${dataBR(h.criado_em)}</div></div></div>`;
+      return `<div class="log-item"><div><span class="log-acao a-${h.acao}">${h.acao.replace(/_/g,' ')}</span></div><div>${h.motivo}${sufixoChamada}<div class="num" style="font-size:.72rem;color:var(--tinta-suave)">${dataBR(h.criado_em)}${autorTag(h.autor)}</div></div></div>`;
     }).join('') : '<p class="vazio">Sem histórico.</p>'}
   `);
 };
 
-carregarProcessos();
+// ---- Boot: identifica o usuário, ajusta a interface por perfil, carrega dados ----
+async function boot(){
+  try { EU = await api('/api/eu'); }
+  catch(e){ EU = null; }
+  if (EU){
+    // mostra o usuário logado no topo
+    const alvo = $('#usuarioAtual');
+    if (alvo){
+      const papel = EU.perfil === 'admin' ? 'Administrador' : 'Operador';
+      alvo.textContent = `${EU.nome || EU.username} (${papel})`;
+    }
+    // classe no body controla a visibilidade das ações só-admin (via CSS)
+    document.body.classList.toggle('perfil-admin', ehAdmin());
+    document.body.classList.toggle('perfil-operador', !ehAdmin());
+    // a aba Admin só aparece para admin
+    const tabAdmin = document.querySelector('.tabs button[data-tab="admin"]');
+    if (tabAdmin) tabAdmin.style.display = ehAdmin() ? '' : 'none';
+  }
+  carregarProcessos();
+}
+boot();

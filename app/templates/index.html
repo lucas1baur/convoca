@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Convoca — Controle de Chamadas</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=20261224">
+<link rel="stylesheet" href="/static/style.css?v=20261227b">
 </head>
 <body>
 <header class="topbar">
@@ -17,9 +17,11 @@
     </div>
   </div>
   <div class="proc-select">
+    <span id="usuarioAtual" class="usuario-atual" title="Usuário logado"></span>
+    <button id="btnConsultar" class="btn-ghost" title="Consultar um candidato em todos os processos">🔍 Consultar</button>
     <select id="processoSel"></select>
     <button id="novoProc" class="btn-ghost">+ Processo</button>
-    <button id="excluirProc" class="btn-ghost" title="Excluir o processo selecionado">🗑</button>
+    <button id="excluirProc" class="btn-ghost so-admin" title="Excluir o processo selecionado">🗑</button>
     <a href="/logout" class="btn-ghost" title="Sair do sistema" style="text-decoration:none">Sair</a>
   </div>
 </header>
@@ -28,10 +30,10 @@
   <button data-tab="painel" class="active">Painel</button>
   <button data-tab="hetero">Verificação (Hetero/Doc)</button>
   <button data-tab="chamadas">Chamadas</button>
-  <button data-tab="consultas">Consultas</button>
   <button data-tab="vagas">Vagas</button>
   <button data-tab="log">Rastreabilidade</button>
   <button data-tab="regras">Regras</button>
+  <button data-tab="admin" style="display:none">Administração</button>
 </nav>
 
 <main>
@@ -157,20 +159,6 @@
   </section>
 
   <!-- REGRAS -->
-  <!-- CONSULTAS (busca global de candidato) -->
-  <section id="consultas" class="tab">
-    <div class="panel">
-      <h2>Consultar candidato</h2>
-      <p class="hint">Busca em <b>todos os processos</b> por nome, número de inscrição ou CPF.
-        Clique em um resultado para ver a ficha completa do candidato (dados, situação,
-        contato e histórico).</p>
-      <div class="upload">
-        <input type="text" id="buscaCand" placeholder="Nome, inscrição ou CPF (mínimo 2 caracteres)" autocomplete="off">
-      </div>
-      <div id="buscaResultado"></div>
-    </div>
-  </section>
-
   <section id="regras" class="tab">
     <div class="panel">
       <div class="panel-head">
@@ -183,6 +171,34 @@
       <table id="ordemTabela" class="grid ordem"></table>
     </div>
   </section>
+
+  <!-- ADMINISTRAÇÃO (só admin) -->
+  <section id="admin" class="tab">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Usuários</h2>
+        <div class="panel-head-acoes">
+          <button class="btn-primary" onclick="novoUsuario()">+ Novo usuário</button>
+        </div>
+      </div>
+      <p class="hint">O administrador gerencia os usuários e executa as ações destrutivas
+        (excluir processo, curso, chamada, refazer verificação e editar regras). O operador
+        opera o sistema, mas não faz essas ações. O administrador fixo (configurado no
+        servidor) não pode ser editado nem removido por aqui.</p>
+      <div class="tabela-scroll">
+        <table id="usuariosTabela" class="grid"></table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Registro de acesso</h2>
+      <p class="hint">Últimos acessos ao sistema (entradas, saídas e tentativas de login
+        malsucedidas). Visível apenas para o administrador.</p>
+      <div class="tabela-scroll">
+        <table id="acessosTabela" class="grid"></table>
+      </div>
+    </div>
+  </section>
 </main>
 
 <div id="modal" class="modal hidden">
@@ -193,6 +209,6 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=20261224"></script>
+<script src="/static/app.js?v=20261227b"></script>
 </body>
 </html>

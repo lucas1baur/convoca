@@ -13,6 +13,9 @@ Princípios de modelagem (derivados da Especificação Funcional):
 
 import sqlite3
 import os
+import hashlib
+import hmac
+import secrets
 from pathlib import Path
 
 # Caminho do banco. Localmente cai em convoca_v2.db na pasta do projeto.
@@ -191,6 +194,33 @@ def init_db():
         modalidade TEXT,
         acao TEXT,          -- CONVOCADO | PULADO | REMANEJADA | VAGA_NAO_PREENCHIDA ...
         motivo TEXT,
+        autor TEXT,         -- username de quem executou a ação (NULL = legado/sistema)
+        criado_em TEXT DEFAULT (datetime('now','localtime'))
+    )""")
+
+    # ---- Usuários do sistema (acesso e perfis) -----------------------------
+    # Admin: gerencia usuários e executa ações destrutivas (excluir processo/curso/
+    # chamada/hetero, editar regras). Operador: opera o sistema (importar, convocar,
+    # matricular) sem as ações acima. A senha é guardada apenas como hash PBKDF2.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS usuario (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        nome TEXT,
+        senha_hash TEXT NOT NULL,
+        perfil TEXT NOT NULL DEFAULT 'operador',   -- 'admin' | 'operador'
+        ativo INTEGER NOT NULL DEFAULT 1,
+        criado_em TEXT DEFAULT (datetime('now','localtime'))
+    )""")
+
+    # ---- Registro de acesso (auditoria de login) ---------------------------
+    # Guarda cada entrada/saída do sistema. Visível apenas para admin.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS log_acesso (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT,
+        evento TEXT,        -- LOGIN_OK | LOGIN_FALHA | LOGOUT
+        ip TEXT,
         criado_em TEXT DEFAULT (datetime('now','localtime'))
     )""")
 
@@ -223,7 +253,118 @@ def init_db():
         c.execute("ALTER TABLE candidato ADD COLUMN telefone TEXT")
         conn.commit()
 
+    # adiciona autor em log_decisao se um banco antigo não tiver a coluna. Registros
+    # antigos (da época da senha única) ficam com autor NULL = 'não informado'.
+    cols_log = [r["name"] for r in c.execute("PRAGMA table_info(log_decisao)").fetchall()]
+    if "autor" not in cols_log:
+        c.execute("ALTER TABLE log_decisao ADD COLUMN autor TEXT")
+        conn.commit()
+
     conn.close()
+
+
+# ============================================================================
+# Usuários: hash de senha (PBKDF2, biblioteca padrão) e CRUD
+# ============================================================================
+# O hash fica no formato "pbkdf2_sha256$<iter>$<salt_hex>$<hash_hex>". Nunca
+# guardamos a senha em texto. Comparamos sempre com hmac.compare_digest.
+_PBKDF2_ITER = 240000
+
+
+def hash_senha(senha: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), salt, _PBKDF2_ITER)
+    return f"pbkdf2_sha256${_PBKDF2_ITER}${salt.hex()}${dk.hex()}"
+
+
+def verificar_senha(senha: str, armazenado: str) -> bool:
+    try:
+        algo, iter_s, salt_hex, hash_hex = armazenado.split("$")
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"),
+                                 bytes.fromhex(salt_hex), int(iter_s))
+        return hmac.compare_digest(dk.hex(), hash_hex)
+    except (ValueError, AttributeError):
+        return False
+
+
+def listar_usuarios():
+    conn = get_conn()
+    rows = conn.execute("""SELECT id, username, nome, perfil, ativo, criado_em
+                          FROM usuario ORDER BY ativo DESC, username""").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def buscar_usuario(username):
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM usuario WHERE username=? COLLATE NOCASE",
+                       (username,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def criar_usuario(username, nome, senha, perfil="operador"):
+    """Cria um usuário. Lança ValueError se o username já existir ou for inválido."""
+    username = (username or "").strip()
+    if not username:
+        raise ValueError("Informe um nome de usuário.")
+    if not senha or len(senha) < 6:
+        raise ValueError("A senha deve ter ao menos 6 caracteres.")
+    if perfil not in ("admin", "operador"):
+        raise ValueError("Perfil inválido.")
+    conn = get_conn()
+    try:
+        conn.execute("""INSERT INTO usuario (username, nome, senha_hash, perfil)
+                        VALUES (?,?,?,?)""",
+                     (username, (nome or "").strip() or None, hash_senha(senha), perfil))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise ValueError("Já existe um usuário com esse nome.")
+    conn.close()
+
+
+def atualizar_usuario(user_id, nome=None, perfil=None, ativo=None, senha=None):
+    """Atualiza campos de um usuário. Só mexe no que for passado (não-None)."""
+    sets, vals = [], []
+    if nome is not None:
+        sets.append("nome=?"); vals.append(nome.strip() or None)
+    if perfil is not None:
+        if perfil not in ("admin", "operador"):
+            raise ValueError("Perfil inválido.")
+        sets.append("perfil=?"); vals.append(perfil)
+    if ativo is not None:
+        sets.append("ativo=?"); vals.append(1 if ativo else 0)
+    if senha is not None:
+        if len(senha) < 6:
+            raise ValueError("A senha deve ter ao menos 6 caracteres.")
+        sets.append("senha_hash=?"); vals.append(hash_senha(senha))
+    if not sets:
+        return
+    vals.append(user_id)
+    conn = get_conn()
+    conn.execute(f"UPDATE usuario SET {', '.join(sets)} WHERE id=?", vals)
+    conn.commit()
+    conn.close()
+
+
+def registrar_acesso(username, evento, ip=None):
+    """Grava um evento de acesso (LOGIN_OK | LOGIN_FALHA | LOGOUT)."""
+    conn = get_conn()
+    conn.execute("INSERT INTO log_acesso (username, evento, ip) VALUES (?,?,?)",
+                 (username, evento, ip))
+    conn.commit()
+    conn.close()
+
+
+def listar_acessos(limite=300):
+    conn = get_conn()
+    rows = conn.execute("""SELECT username, evento, ip, criado_em
+                          FROM log_acesso ORDER BY id DESC LIMIT ?""", (limite,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 
 if __name__ == "__main__":
