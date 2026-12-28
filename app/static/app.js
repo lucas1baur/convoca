@@ -1267,11 +1267,13 @@ window.ficha = async (id)=>{
     <h2>${c.nome}</h2>
     <div class="ficha-linha"><span>Curso</span><span>${c.curso_nome||'—'}</span></div>
     <div class="ficha-linha"><span>Inscrição</span><span>${c.inscricao}</span></div>
-    <div id="fichaContato">
+    <div id="fichaContato" data-id="${c.id}"
+         data-email="${(c.email||'').replace(/"/g,'&quot;')}"
+         data-telefone="${(c.telefone||'').replace(/"/g,'&quot;')}">
       <div class="ficha-linha"><span>E-mail</span><span>${c.email||'—'}</span></div>
       <div class="ficha-linha"><span>Telefone</span>
         <span>${c.telefone||'—'}
-          <button class="btn-acao" style="margin-left:8px" onclick="editarContato(${c.id}, ${JSON.stringify(c.email||'')}, ${JSON.stringify(c.telefone||'')})">✎ Editar contato</button>
+          <button class="btn-acao" style="margin-left:8px" onclick="editarContato()">✎ Editar contato</button>
         </span>
       </div>
     </div>
@@ -1293,20 +1295,24 @@ window.ficha = async (id)=>{
   `);
 };
 
-// Troca o bloco de contato da ficha por um mini-formulário editável.
-window.editarContato = (id, email, telefone)=>{
+// Troca o bloco de contato da ficha por um mini-formulário editável. Lê id,
+// email e telefone dos data-* do próprio container (evita aspas no onclick).
+window.editarContato = ()=>{
   const alvo = $('#fichaContato');
   if (!alvo) return;
+  const id = alvo.dataset.id;
+  const email = alvo.dataset.email || '';
+  const telefone = alvo.dataset.telefone || '';
   alvo.innerHTML = `
     <div class="form-campo"><label>E-mail</label>
-      <input type="email" id="edEmail" value="${(email||'').replace(/"/g,'&quot;')}" autocomplete="off"></div>
+      <input type="email" id="edEmail" value="${email.replace(/"/g,'&quot;')}" autocomplete="off"></div>
     <div class="form-campo"><label>Telefone</label>
-      <input type="text" id="edTelefone" value="${(telefone||'').replace(/"/g,'&quot;')}" autocomplete="off"></div>
+      <input type="text" id="edTelefone" value="${telefone.replace(/"/g,'&quot;')}" autocomplete="off"></div>
     <div class="acoes-usuario" style="margin-bottom:10px">
       <button class="btn-acao btn-ok" onclick="salvarContato(${id})">Salvar contato</button>
       <button class="btn-acao" onclick="ficha(${id})">Cancelar</button>
     </div>`;
-  setTimeout(()=>$('#edEmail').focus(), 50);
+  setTimeout(()=>{ const e = $('#edEmail'); if (e) e.focus(); }, 50);
 };
 
 window.salvarContato = async (id)=>{
