@@ -159,6 +159,7 @@ def importar(caminho_xlsx, processo_id, curso_nome=None, curso_codigo=None):
     pos_fields = [f"pos_{m.lower()}" for m in MODALIDADES]
     curso_ids = []
     n_total = 0
+    n_contato_atualizado = 0  # candidatos já existentes que receberam email/telefone
 
     for nome_curso, linhas_curso in grupos.items():
         c.execute("""INSERT INTO curso (processo_id, codigo, nome) VALUES (?,?,?)
@@ -183,11 +184,26 @@ def importar(caminho_xlsx, processo_id, curso_nome=None, curso_codigo=None):
                 c.execute("INSERT INTO elegibilidade (candidato_id) VALUES (?)", (cand_id,))
                 n_total += 1
             except Exception:
-                pass  # inscrição duplicada dentro do mesmo curso: ignora
+                # Inscrição já existe neste curso: NÃO reescrevemos a classificação
+                # (posição, nota, situação, modalidades) — isso é imutável. Apenas
+                # completamos os dados de CONTATO quando vierem preenchidos na
+                # planilha e ainda estiverem vazios/novos no banco. Isso permite
+                # reimportar a mesma lista só para adicionar email/telefone, sem
+                # risco de corromper o histórico do candidato.
+                sets, upd = [], []
+                if l.get("email"):
+                    sets.append("email=?"); upd.append(l["email"])
+                if l.get("telefone"):
+                    sets.append("telefone=?"); upd.append(l["telefone"])
+                if sets:
+                    upd += [curso_id, l["inscricao"]]
+                    c.execute(f"UPDATE candidato SET {', '.join(sets)} "
+                              f"WHERE curso_id=? AND inscricao=?", upd)
+                    n_contato_atualizado += 1
 
     conn.commit()
     conn.close()
-    return curso_ids, n_total
+    return curso_ids, n_total, n_contato_atualizado
 
 
 def vagas_por_modalidade(curso_id):

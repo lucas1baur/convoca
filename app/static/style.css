@@ -444,3 +444,17 @@ body.perfil-operador .so-admin { display: none !important; }
   width:100%; padding:9px 10px; border:1px solid var(--linha); border-radius:2px;
   font-size:.95rem; box-sizing:border-box;
 }
+
+/* Botões de texto na gestão de usuários (não usam o .btn-mini de ícone, que é
+   fixo em 28px e cortaria o texto). Largura automática, quebram linha se preciso. */
+.acoes-usuario{ display:flex; flex-wrap:wrap; gap:6px; }
+.btn-acao{
+  padding:5px 10px; border-radius:3px; cursor:pointer; font-size:.8rem;
+  font-weight:600; line-height:1.1; border:1px solid var(--linha);
+  background:#f0eee6; color:var(--tinta); white-space:nowrap;
+}
+.btn-acao:hover{ background:#e6e3d8; }
+.btn-acao.btn-no{ background:var(--vermelho-fundo); color:var(--vermelho); border-color:var(--vermelho); }
+.btn-acao.btn-no:hover{ background:var(--vermelho); color:#fff; }
+.btn-acao.btn-ok{ background:var(--verde-fundo); color:var(--verde); border-color:var(--verde); }
+.btn-acao.btn-ok:hover{ background:var(--verde); color:#fff; }

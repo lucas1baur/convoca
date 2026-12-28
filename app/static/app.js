@@ -191,6 +191,7 @@ $('#btnImportar').onclick = async ()=>{
     $('#importResumo').innerHTML = `
       <div class="panel" style="margin-top:16px;background:var(--verde-fundo);border-color:#bcdccb">
         <h2>Importado: ${plural}, ${r.importados} candidatos no total</h2>
+        ${r.contatos_atualizados ? `<p style="margin:0 0 8px">✉️ <b>${r.contatos_atualizados}</b> candidato(s) já existente(s) tiveram o contato (e-mail/telefone) atualizado.</p>` : ''}
         ${blocos}
         <p><b>Próximo passo:</b> vá em <b>Heteroidentificação</b>, convoque os PPI/Q e lance os
            resultados. Só depois, na aba <b>Chamadas</b>, gere a 1ª chamada de cada curso.</p>
@@ -1124,13 +1125,15 @@ async function renderUsuarios(){
         <td><span class="num" title="Configurado no servidor; não editável por aqui">—</span></td></tr>`;
     }
     const acaoAtivar = u.ativo
-      ? `<button class="btn-mini btn-no" title="Desativar" onclick="alterarUsuario(${u.id},{ativo:'0'})">Desativar</button>`
-      : `<button class="btn-mini btn-ok" title="Reativar" onclick="alterarUsuario(${u.id},{ativo:'1'})">Reativar</button>`;
+      ? `<button class="btn-acao btn-no" title="Desativar o acesso deste usuário" onclick="alterarUsuario(${u.id},{ativo:'0'})">Desativar</button>`
+      : `<button class="btn-acao btn-ok" title="Reativar o acesso deste usuário" onclick="alterarUsuario(${u.id},{ativo:'1'})">Reativar</button>`;
+    const novoPerfil = u.perfil==='admin' ? 'operador' : 'admin';
+    const rotuloPerfil = u.perfil==='admin' ? 'Tornar operador' : 'Tornar admin';
     return `<tr>
       <td>${u.username}</td><td>${u.nome||'—'}</td><td>${papel}</td><td>${estado}</td>
-      <td class="acoes-consulta">
-        <button class="btn-mini" title="Trocar senha" onclick="trocarSenhaUsuario(${u.id}, '${(u.username||'').replace(/'/g,"\\'")}')">Senha</button>
-        <button class="btn-mini" title="Alternar perfil admin/operador" onclick="alterarUsuario(${u.id},{perfil:'${u.perfil==='admin'?'operador':'admin'}'})">→ ${u.perfil==='admin'?'Operador':'Admin'}</button>
+      <td class="acoes-usuario">
+        <button class="btn-acao" title="Trocar a senha deste usuário" onclick="trocarSenhaUsuario(${u.id}, '${(u.username||'').replace(/'/g,"\\'")}')">Trocar senha</button>
+        <button class="btn-acao" title="Alternar perfil admin/operador" onclick="alterarUsuario(${u.id},{perfil:'${novoPerfil}'})">${rotuloPerfil}</button>
         ${acaoAtivar}
       </td></tr>`;
   }).join('');
@@ -1264,8 +1267,14 @@ window.ficha = async (id)=>{
     <h2>${c.nome}</h2>
     <div class="ficha-linha"><span>Curso</span><span>${c.curso_nome||'—'}</span></div>
     <div class="ficha-linha"><span>Inscrição</span><span>${c.inscricao}</span></div>
-    <div class="ficha-linha"><span>E-mail</span><span>${c.email||'—'}</span></div>
-    <div class="ficha-linha"><span>Telefone</span><span>${c.telefone||'—'}</span></div>
+    <div id="fichaContato">
+      <div class="ficha-linha"><span>E-mail</span><span>${c.email||'—'}</span></div>
+      <div class="ficha-linha"><span>Telefone</span>
+        <span>${c.telefone||'—'}
+          <button class="btn-acao" style="margin-left:8px" onclick="editarContato(${c.id}, ${JSON.stringify(c.email||'')}, ${JSON.stringify(c.telefone||'')})">✎ Editar contato</button>
+        </span>
+      </div>
+    </div>
     <div class="ficha-linha"><span>Situação banca</span><span>${c.situacao_banca}</span></div>
     <div class="ficha-linha"><span>Modalidade inscrição</span><span>${c.modalidade_inscricao||'—'}</span></div>
     <div class="ficha-linha"><span>Modalidade classificação</span><span>${c.modalidade_classificacao||'—'}</span></div>
@@ -1282,6 +1291,31 @@ window.ficha = async (id)=>{
       return `<div class="log-item"><div><span class="log-acao a-${h.acao}">${h.acao.replace(/_/g,' ')}</span></div><div>${h.motivo}${sufixoChamada}<div class="num" style="font-size:.72rem;color:var(--tinta-suave)">${dataBR(h.criado_em)}${autorTag(h.autor)}</div></div></div>`;
     }).join('') : '<p class="vazio">Sem histórico.</p>'}
   `);
+};
+
+// Troca o bloco de contato da ficha por um mini-formulário editável.
+window.editarContato = (id, email, telefone)=>{
+  const alvo = $('#fichaContato');
+  if (!alvo) return;
+  alvo.innerHTML = `
+    <div class="form-campo"><label>E-mail</label>
+      <input type="email" id="edEmail" value="${(email||'').replace(/"/g,'&quot;')}" autocomplete="off"></div>
+    <div class="form-campo"><label>Telefone</label>
+      <input type="text" id="edTelefone" value="${(telefone||'').replace(/"/g,'&quot;')}" autocomplete="off"></div>
+    <div class="acoes-usuario" style="margin-bottom:10px">
+      <button class="btn-acao btn-ok" onclick="salvarContato(${id})">Salvar contato</button>
+      <button class="btn-acao" onclick="ficha(${id})">Cancelar</button>
+    </div>`;
+  setTimeout(()=>$('#edEmail').focus(), 50);
+};
+
+window.salvarContato = async (id)=>{
+  const body = form({email: $('#edEmail').value.trim(), telefone: $('#edTelefone').value.trim()});
+  try {
+    await api('/api/candidato/'+id+'/contato', {method:'POST', body});
+    toast('Contato atualizado.');
+    ficha(id);  // reabre a ficha já com os valores novos
+  } catch(e){ toast(detalhe(e), true); }
 };
 
 // ---- Boot: identifica o usuário, ajusta a interface por perfil, carrega dados ----

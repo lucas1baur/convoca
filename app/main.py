@@ -220,7 +220,8 @@ def processos():
 
 
 @app.post("/api/processos")
-def criar_processo(nome: str = Form(...)):
+def criar_processo(request: Request, nome: str = Form(...)):
+    exigir_admin(request)
     conn = db.get_conn()
     cur = conn.cursor()
     cur.execute("INSERT INTO processo (nome) VALUES (?)", (nome,))
@@ -348,7 +349,7 @@ async def importar_planilha(pid: int, arquivo: UploadFile = File(...),
         caminho = tmp.name
     try:
         prev = importador.previa(caminho)
-        curso_ids, n = importador.importar(caminho, pid, curso_nome=curso_nome or None)
+        curso_ids, n, n_contato = importador.importar(caminho, pid, curso_nome=curso_nome or None)
         # deriva as vagas de cada curso importado (a 1ª chamada só depois da hetero)
         resumo_cursos = []
         for cid in curso_ids:
@@ -364,7 +365,7 @@ async def importar_planilha(pid: int, arquivo: UploadFile = File(...),
                 "classificados": nclass, "lista_espera": nesp,
                 "vagas": importador.vagas_por_modalidade(cid),
             })
-        return {"importados": n, "cursos": resumo_cursos}
+        return {"importados": n, "contatos_atualizados": n_contato, "cursos": resumo_cursos}
     finally:
         os.unlink(caminho)
 
@@ -722,6 +723,21 @@ def busca_candidatos(q: str = ""):
 
 
 # --------- Candidato (ficha completa) ----------------------------------------
+@app.post("/api/candidato/{cid}/contato")
+def candidato_contato(cid: int, email: str = Form(""), telefone: str = Form("")):
+    """Atualiza apenas os dados de contato (email/telefone) do candidato. Não toca
+    em classificação. Disponível para admin e operador (não é ação destrutiva)."""
+    conn = db.get_conn()
+    existe = conn.execute("SELECT id FROM candidato WHERE id=?", (cid,)).fetchone()
+    if not existe:
+        conn.close()
+        raise HTTPException(404, detail="Candidato não encontrado.")
+    conn.execute("UPDATE candidato SET email=?, telefone=? WHERE id=?",
+                 ((email or "").strip() or None, (telefone or "").strip() or None, cid))
+    conn.commit(); conn.close()
+    return {"ok": True}
+
+
 @app.get("/api/candidato/{cid}")
 def candidato(cid: int):
     conn = db.get_conn()
