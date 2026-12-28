@@ -13,10 +13,24 @@ Princípios de modelagem (derivados da Especificação Funcional):
 
 import sqlite3
 import os
+import time
 import hashlib
 import hmac
 import secrets
 from pathlib import Path
+
+# Fuso horário da aplicação. Os registros gravam a data com
+# datetime('now','localtime'), que usa o fuso do sistema. No Render o servidor
+# roda em UTC, o que deixava os horários 3h adiantados. Fixamos o fuso de
+# Brasília aqui (configurável por CONVOCA_TZ) para que a data gravada fique
+# sempre no horário local, independente do servidor. Vale inclusive para as
+# tabelas já existentes, pois corrige a resolução de 'localtime' em tempo de
+# execução (não depende do DEFAULT gravado no schema).
+os.environ.setdefault("TZ", os.environ.get("CONVOCA_TZ", "America/Sao_Paulo"))
+try:
+    time.tzset()  # aplica o TZ ao processo (POSIX; no Windows local é no-op)
+except AttributeError:
+    pass
 
 # Caminho do banco. Localmente cai em convoca_v2.db na pasta do projeto.
 # No Render, a variável de ambiente CONVOCA_DB_PATH aponta para o disco
