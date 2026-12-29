@@ -27,6 +27,16 @@ function autorTag(autor){
   return autor ? ` · por ${autor}` : ' · autor não informado';
 }
 
+// Status da verificação (hetero/documental) na ficha. Distingue os três estados:
+// não convocado · convocado aguardando resultado · resultado já lançado.
+// Antes mostrava só o resultado, e um convocado ainda sem resultado aparecia
+// como 'não convocado', contradizendo o histórico.
+function statusHetero(c){
+  if (c.resultado_hetero) return tarjaHetero(c.resultado_hetero);
+  if (c.convocado_hetero) return '<span class="tarja t-espera">Convocado (aguardando resultado)</span>';
+  return '<span class="tarja t-neutro">Não convocado</span>';
+}
+
 function toast(msg, erro=false){
   const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (erro?' erro':'');
   setTimeout(()=>t.classList.add('hidden'), 3200);
@@ -1267,6 +1277,7 @@ window.ficha = async (id)=>{
     <h2>${c.nome}</h2>
     <div class="ficha-linha"><span>Curso</span><span>${c.curso_nome||'—'}</span></div>
     <div class="ficha-linha"><span>Inscrição</span><span>${c.inscricao}</span></div>
+    <div class="ficha-linha"><span>CPF</span><span>${c.cpf||'—'}</span></div>
     <div id="fichaContato" data-id="${c.id}"
          data-email="${(c.email||'').replace(/"/g,'&quot;')}"
          data-telefone="${(c.telefone||'').replace(/"/g,'&quot;')}">
@@ -1277,14 +1288,17 @@ window.ficha = async (id)=>{
         </span>
       </div>
     </div>
-    <div class="ficha-linha"><span>Situação banca</span><span>${c.situacao_banca}</span></div>
-    <div class="ficha-linha"><span>Modalidade inscrição</span><span>${c.modalidade_inscricao||'—'}</span></div>
-    <div class="ficha-linha"><span>Modalidade classificação</span><span>${c.modalidade_classificacao||'—'}</span></div>
-    <div class="ficha-linha"><span>Nota</span><span>${c.nota??'—'}</span></div>
-    <div class="ficha-linha"><span>Classificação original (posições)</span><span>${pos}</span></div>
-    <div class="ficha-linha"><span>${rotuloVerif}</span><span>${c.resultado_hetero||'não convocado'}</span></div>
-    <div class="ficha-linha"><span>Cotas bloqueadas</span><span>${c.cotas_bloqueadas?'SIM':'não'}</span></div>
-    <div class="ficha-linha"><span>Situação atual</span><span><b>${c.situacao_atual}</b></span></div>
+    <div class="ficha-linha"><span title="Resultado da banca na classificação: CLASSIFICADO ou LISTA DE ESPERA.">Situação banca</span><span>${c.situacao_banca}</span></div>
+    <div class="ficha-linha"><span title="Modalidade (cota ou ampla concorrência) pela qual o candidato se inscreveu no processo.">Modalidade inscrição</span><span>${c.modalidade_inscricao||'—'}</span></div>
+    <div class="ficha-linha"><span title="Modalidade em que a banca efetivamente classificou o candidato. Pode diferir da inscrição.">Modalidade classificação</span><span>${c.modalidade_classificacao||'—'}</span></div>
+    <div class="ficha-linha"><span title="Nota final do candidato, conforme a classificação oficial da banca.">Nota</span><span>${c.nota??'—'}</span></div>
+    <div class="ficha-linha"><span title="Posição do candidato em cada lista de modalidade em que ele figura, exatamente como veio da banca.">Classificação original (posições)</span><span>${pos}</span></div>
+    <div class="ficha-linha"><span title="Situação na verificação de banca (heteroidentificação PPI ou análise documental Quilombola): se foi convocado e, se já julgado, o resultado.">${rotuloVerif}</span><span>${statusHetero(c)}</span></div>
+    <div class="ficha-linha"><span title="Quando um candidato de cota é indeferido ou falta à verificação, ele perde o direito às cotas e passa a concorrer só em ampla concorrência (AC).">Cotas bloqueadas</span><span>${c.cotas_bloqueadas?'SIM':'não'}</span></div>
+    <div class="ficha-linha"><span title="Marca se o candidato já usou a única oportunidade de ser chamado em cota de reserva (§19). Depois disso, ele não é remanejado para outra cota.">Já chamado em reserva</span><span>${c.ja_chamado_reserva?'SIM':'não'}</span></div>
+    <div class="ficha-linha"><span title="Indica se a matrícula do candidato já foi efetivada no sistema.">Matriculado</span><span>${c.matriculado?'SIM':'não'}</span></div>
+    <div class="ficha-linha"><span title="Modalidade (cota ou ampla concorrência) em que a matrícula foi efetivada. Pode diferir da classificação original em caso de remanejamento.">Modalidade da matrícula</span><span>${c.modalidade_matricula||'—'}</span></div>
+    <div class="ficha-linha"><span title="Situação atual do candidato no fluxo do processo (aguardando, convocado, matriculado, desistente, etc.).">Situação atual</span><span><b>${c.situacao_atual}</b></span></div>
     ${c.termo_link ? `<div class="ficha-linha"><span>Termo de desistência</span><span><a href="${c.termo_link}" target="_blank" class="btn-termo">Abrir termo</a></span></div>` : ''}
     <h2 style="font-size:1rem;margin-top:20px">Histórico</h2>
     ${d.historico.length ? d.historico.map(h=>{

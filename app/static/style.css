@@ -458,3 +458,7 @@ body.perfil-operador .so-admin { display: none !important; }
 .btn-acao.btn-no:hover{ background:var(--vermelho); color:#fff; }
 .btn-acao.btn-ok{ background:var(--verde-fundo); color:var(--verde); border-color:var(--verde); }
 .btn-acao.btn-ok:hover{ background:var(--verde); color:#fff; }
+
+/* Rótulos da ficha com explicação no title: cursor de ajuda + sublinhado sutil,
+   para indicar que há um tooltip ao passar o mouse. */
+.ficha-linha > span[title]{ cursor:help; text-decoration:underline dotted; text-underline-offset:3px; }
