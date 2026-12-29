@@ -4,6 +4,30 @@ let EU = null;   // {username, nome, perfil} do usuário logado
 const ehAdmin = ()=> !!(EU && EU.perfil === 'admin');
 
 const $ = s => document.querySelector(s);
+
+// --- Ícones SVG (estilo linha fina, herdam a cor do texto via currentColor) ---
+// Substituem os emojis coloridos por um visual mais elegante e consistente.
+const _ICONES = {
+  busca: '<circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path>',
+  lixeira: '<path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>',
+  copia: '<rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path>',
+  documento: '<path d="M14 3v5h5"></path><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M9 13h6"></path><path d="M9 17h6"></path>',
+  cadeado: '<rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>',
+  alerta: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>',
+  email: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path>',
+  check: '<path d="M20 6 9 17l-5-5"></path>',
+  x: '<path d="M18 6 6 18"></path><path d="M6 6l12 12"></path>',
+  desfazer: '<path d="M3 7v6h6"></path><path d="M3 13a9 9 0 1 0 3-7.7L3 8"></path>',
+  lapis: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path>',
+  seta: '<path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path>',
+};
+function ico(nome, tam=15){
+  const p = _ICONES[nome]; if (!p) return '';
+  return `<svg class="ico" viewBox="0 0 24 24" width="${tam}" height="${tam}" fill="none" `
+    + `stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" `
+    + `aria-hidden="true">${p}</svg>`;
+}
+
 const api = async (url, opts) => {
   const r = await fetch(url, opts);
   if (r.status === 401){ location.href = '/login'; throw new Error('Não autenticado.'); }
@@ -31,6 +55,37 @@ function autorTag(autor){
 // não convocado · convocado aguardando resultado · resultado já lançado.
 // Antes mostrava só o resultado, e um convocado ainda sem resultado aparecia
 // como 'não convocado', contradizendo o histórico.
+// Monta a linha de estimativa de chance na ficha (uso interno da comissão).
+// Não é promessa: é uma leitura da fila real + vagas, com faixa qualitativa.
+function linhaChance(ch){
+  if (!ch) return '';
+  const cor = {
+    'Iminente':'t-ok', 'Boa':'t-ok', 'Média':'t-espera', 'Remota':'t-erro',
+    'Matriculado':'t-ok', 'Convocado':'t-ok', 'Fora da disputa':'t-erro',
+  }[ch.faixa] || 't-neutro';
+  return `<div class="ficha-linha">`
+    + `<span title="Perspectiva de convocação estimada pela posição na fila e pelas vagas. Uso interno; não é promessa ao candidato.">Chance de convocação</span>`
+    + `<span><span class="tarja ${cor}">${ch.faixa}</span>`
+    + (ch.detalhe ? `<div class="num" style="font-size:.76rem;color:var(--tinta-suave);margin-top:4px">${ch.detalhe}</div>` : '')
+    + `</span></div>`;
+}
+
+// Linha do termo de desistência na ficha. Mostra o link (se houver) e permite
+// anexar/editar. Só aparece para quem tem uma convocação de desistência (convId).
+function linhaTermoFicha(c, convId){
+  if (!convId) return '';  // não há desistência registrada: nada a mostrar
+  const id = c.id;
+  if (c.termo_link){
+    return `<div class="ficha-linha"><span>Termo de desistência</span><span>`
+      + `<a href="${c.termo_link}" target="_blank" class="btn-termo">Abrir termo</a> `
+      + `<button class="btn-mini" title="Editar o link do termo" onclick="editarTermo(${convId}, ${JSON.stringify(c.termo_link)}, ${id})">${ico('lapis')}</button>`
+      + `</span></div>`;
+  }
+  return `<div class="ficha-linha"><span>Termo de desistência</span><span>`
+    + `<button class="btn-termo-pendente btn-ico" title="Anexar o termo (chegou depois)" onclick="editarTermo(${convId}, null, ${id})">${ico('alerta',14)} anexar termo</button>`
+    + `</span></div>`;
+}
+
 function statusHetero(c){
   if (c.resultado_hetero) return tarjaHetero(c.resultado_hetero);
   if (c.convocado_hetero) return '<span class="tarja t-espera">Convocado (aguardando resultado)</span>';
@@ -41,7 +96,12 @@ function toast(msg, erro=false){
   const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (erro?' erro':'');
   setTimeout(()=>t.classList.add('hidden'), 3200);
 }
-function modal(html){ $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function modal(html, largo=false){
+  $('#modalBody').innerHTML = html;
+  const box = document.querySelector('#modal .modal-box');
+  if (box) box.classList.toggle('modal-box--largo', !!largo);
+  $('#modal').classList.remove('hidden');
+}
 function fecharModal(){ $('#modal').classList.add('hidden'); }
 // fecha o modal ao clicar no fundo escuro (fora da caixa) ou apertar Esc
 $('#modal').addEventListener('click', e=>{ if (e.target.id === 'modal') fecharModal(); });
@@ -150,10 +210,11 @@ async function carregarPainel(){
     const cor = corCurso(c.nome);
     const podeExcluir = !c.tem_chamada;
     const btnExcluir = podeExcluir
-      ? `<button class="btn-excluir-curso so-admin" onclick="excluirCurso(${c.id}, '${c.nome.replace(/'/g,"\\'")}')">Excluir curso</button>`
+      ? `<button class="btn-excluir-curso so-admin" onclick="event.stopPropagation(); excluirCurso(${c.id}, '${c.nome.replace(/'/g,"\\'")}')">Excluir curso</button>`
       : `<span class="num" title="Já tem chamada de matrícula gerada">bloqueado (tem chamada)</span>`;
     return `
-    <div class="curso-card" style="border-left:5px solid ${cor.borda};background:${cor.fundo}">
+    <div class="curso-card curso-card-clicavel" style="border-left:5px solid ${cor.borda};background:${cor.fundo}"
+         title="Ver todos os candidatos deste curso" onclick="verCandidatosCurso(${c.id})">
       <h3 style="color:${cor.texto}">${c.nome}</h3>
       <div class="nums">
         <span><b>${c.candidatos}</b>candidatos</span>
@@ -163,6 +224,75 @@ async function carregarPainel(){
     </div>`;
   }).join('') : '<p class="vazio">Nenhum curso importado ainda.</p>';
 }
+
+// Rótulos curtos e amigáveis para as situações internas.
+function rotuloSituacao(s){
+  const m = {
+    MATRICULADO:'Matriculado', CONVOCADO:'Convocado', AGUARDANDO:'Aguardando',
+    SO_AC:'Só ampla concorrência', ELIMINADO:'Eliminado', DESISTENTE:'Desistente',
+    PERDEU_VAGA:'Perdeu a vaga', INDEFERIDO:'Indeferido',
+    DESISTIU_APOS_INICIO:'Desistiu após início',
+  };
+  return m[(s||'').toUpperCase()] || s || '—';
+}
+function corSituacao(s){
+  const u = (s||'').toUpperCase();
+  if (u==='MATRICULADO') return 't-ok';
+  if (u==='CONVOCADO') return 't-carimbo';
+  if (u==='AGUARDANDO' || u==='SO_AC') return 't-espera';
+  if (['ELIMINADO','DESISTENTE','PERDEU_VAGA','INDEFERIDO','DESISTIU_APOS_INICIO'].includes(u)) return 't-erro';
+  return 't-neutro';
+}
+
+// Abre um retrato de TODOS os candidatos do curso, com situação e chance atual.
+window.verCandidatosCurso = async (cursoId)=>{
+  modal('<p class="hint">Carregando candidatos…</p>', true);
+  let d;
+  try { d = await api(`/api/curso/${cursoId}/candidatos`); }
+  catch(e){ modal('<p class="vazio">Não foi possível carregar a lista.</p>', true); return; }
+  const corChance = (f)=>({
+    'Iminente':'t-ok','Boa':'t-ok','Média':'t-espera','Remota':'t-erro'
+  }[f] || '');
+  // resumo no topo: contagem por situação (ordenada do mais relevante)
+  const cont = {};
+  d.candidatos.forEach(c=>{ const k=(c.situacao_atual||'—').toUpperCase(); cont[k]=(cont[k]||0)+1; });
+  const ordem = ['MATRICULADO','CONVOCADO','AGUARDANDO','SO_AC','PERDEU_VAGA','DESISTIU_APOS_INICIO','DESISTENTE','ELIMINADO','INDEFERIDO'];
+  const chaves = Object.keys(cont).sort((a,b)=>{
+    const ia=ordem.indexOf(a), ib=ordem.indexOf(b);
+    return (ia<0?99:ia)-(ib<0?99:ib);
+  });
+  const resumo = chaves.map(k=>
+    `<span class="resumo-chip"><span class="tarja ${corSituacao(k)}">${rotuloSituacao(k)}</span><b>${cont[k]}</b></span>`
+  ).join('');
+
+  const linhas = d.candidatos.map(c=>{
+    const chance = (c.chance_faixa && !['Matriculado','Convocado','Fora da disputa'].includes(c.chance_faixa))
+      ? `<span class="tarja ${corChance(c.chance_faixa)}" title="${(c.chance_detalhe||'').replace(/"/g,'&quot;')}">${c.chance_faixa}</span>`
+      : '<span class="celula-vazia">—</span>';
+    const mod = c.modalidade_classificacao || c.modalidade_inscricao || '—';
+    return `<tr onclick="ficha(${c.id})">
+      <td class="num col-pos">${c.posicao_geral ?? '—'}</td>
+      <td class="col-nome">${c.nome}</td>
+      <td class="num">${c.inscricao||'—'}</td>
+      <td><span class="tarja t-neutro">${mod}</span></td>
+      <td><span class="tarja ${corSituacao(c.situacao_atual)}">${rotuloSituacao(c.situacao_atual)}</span></td>
+      <td>${chance}</td></tr>`;
+  }).join('');
+
+  modal(`
+    <h2>${d.curso}</h2>
+    <p class="hint" style="margin:2px 0 12px">${d.total} candidato(s) — retrato atual após a última chamada. Clique numa linha para abrir a ficha.</p>
+    <div class="resumo-situacoes">${resumo}</div>
+    <div class="lista-cand">
+      <table class="grid grid-cand">
+        <thead><tr>
+          <th class="col-pos">Pos.</th><th>Candidato</th><th>Inscrição</th>
+          <th>Modalidade</th><th>Situação</th><th>Chance</th>
+        </tr></thead>
+        <tbody>${linhas}</tbody>
+      </table>
+    </div>`, true);
+};
 
 window.excluirCurso = async (id, nome)=>{
   if (!confirm(`Excluir o curso “${nome}”? Isso apaga todos os candidatos e vagas `
@@ -201,7 +331,7 @@ $('#btnImportar').onclick = async ()=>{
     $('#importResumo').innerHTML = `
       <div class="panel" style="margin-top:16px;background:var(--verde-fundo);border-color:#bcdccb">
         <h2>Importado: ${plural}, ${r.importados} candidatos no total</h2>
-        ${r.contatos_atualizados ? `<p style="margin:0 0 8px">✉️ <b>${r.contatos_atualizados}</b> candidato(s) já existente(s) tiveram o contato (e-mail/telefone) atualizado.</p>` : ''}
+        ${r.contatos_atualizados ? `<p class="btn-ico" style="margin:0 0 8px">${ico('email',15)}<span><b>${r.contatos_atualizados}</b> candidato(s) já existente(s) tiveram o contato (e-mail/telefone) atualizado.</span></p>` : ''}
         ${blocos}
         <p><b>Próximo passo:</b> vá em <b>Heteroidentificação</b>, convoque os PPI/Q e lance os
            resultados. Só depois, na aba <b>Chamadas</b>, gere a 1ª chamada de cada curso.</p>
@@ -281,7 +411,7 @@ function renderHeteroAcao(status){
   if (!status.convocada){
     acao.innerHTML = `<button class="btn-primary" onclick="convocarHetero()">Convocar para verificação (PPI + Q)</button>`;
   } else if (status.pode_refazer){
-    acao.innerHTML = `<button class="btn-excluir so-admin" onclick="refazerHetero()">↺ Refazer convocação</button>`;
+    acao.innerHTML = `<button class="btn-excluir so-admin btn-ico" onclick="refazerHetero()">${ico('desfazer',14)} Refazer convocação</button>`;
   } else {
     acao.innerHTML = `<span class="num" title="A 1ª chamada já foi gerada">verificação concluída</span>`;
   }
@@ -370,10 +500,10 @@ function renderHeteroGrupo(tipo, seletorTabela){
       // travado: candidato já tem resultado E o curso dele já tem chamada de matrícula
       const travado = r.resultado_hetero && r.curso_tem_chamada;
       const acoes = travado
-        ? `<span class="num travado-aviso" title="O curso já tem chamada gerada; a verificação não pode mais ser alterada">🔒</span>`
+        ? `<span class="travado-aviso" title="O curso já tem chamada gerada; a verificação não pode mais ser alterada">${ico('cadeado')}</span>`
         : `<div class="acoes-result acoes-compactas">
-            <button class="btn-mini btn-ok" title="Homologar / deferir" onclick="resHetero(${r.candidato_id},'HOMOLOGADO')">✓</button>
-            <button class="btn-mini btn-no" title="Indeferir" onclick="resHetero(${r.candidato_id},'INDEFERIDO')">✗</button>
+            <button class="btn-mini btn-ok" title="Homologar / deferir" onclick="resHetero(${r.candidato_id},'HOMOLOGADO')">${ico('check',16)}</button>
+            <button class="btn-mini btn-no" title="Indeferir" onclick="resHetero(${r.candidato_id},'INDEFERIDO')">${ico('x',16)}</button>
             <button class="btn-mini btn-neutro" title="Ausente" onclick="resHetero(${r.candidato_id},'AUSENTE')">A</button>
           </div>`;
       return `<tr>
@@ -472,30 +602,120 @@ async function carregarChamadas(){
 // Copia os contatos dos convocados de uma chamada para a área de transferência,
 // em formato tabular (cola direto no Excel/Sheets ou numa mensagem). Exclui os
 // DESISTENTES (não são convocações reais). Ajuda no contato da chamada.
+// Mascara um CPF para publicação (padrão LGPD de editais): esconde os 3 primeiros
+// e os 2 últimos dígitos, mantendo o miolo. Ex.: 120.150.626-37 -> ***.150.626-**
+// Funciona com o CPF já pontuado ou só dígitos. Se não houver 11 dígitos, devolve
+// o que for possível mascarado de forma conservadora.
+function mascararCpf(cpf){
+  const d = String(cpf||'').replace(/\D/g,'');
+  if (d.length !== 11) return cpf ? '***' : '';
+  return `***.${d.slice(3,6)}.${d.slice(6,9)}-**`;
+}
+
+// Normaliza um nome em CAIXA ALTA para "Primeira Maiúscula", mantendo preposições
+// comuns em minúsculo (de, da, do, das, dos, e). Ex.: 'THAIS LOPES DOS SANTOS'
+// -> 'Thais Lopes dos Santos'.
+function nomeNormal(nome){
+  const minusc = new Set(['de','da','do','das','dos','e','di','du','em','no','na','a','o']);
+  return String(nome||'').toLowerCase().split(/\s+/).filter(Boolean).map((p,i)=>{
+    if (i>0 && minusc.has(p)) return p;
+    return p.charAt(0).toUpperCase() + p.slice(1);
+  }).join(' ');
+}
+
+// Monta a mensagem padrão de convocação (WhatsApp/e-mail) para um convocado.
+function mensagemConvocacao(cv, numeroChamada){
+  const nome = nomeNormal(cv.nome);
+  const curso = cv.curso_nome ? nomeNormal(cv.curso_nome) : 'seu curso';
+  const mod = cv.modalidade_convocacao || '';
+  const modTxt = mod ? `, modalidade ${mod}` : '';
+  return `Prezado(a) ${nome}, você foi convocado(a) para a matrícula na ${numeroChamada}ª chamada `
+    + `do processo seletivo do IFNMG – Campus Teófilo Otoni, no curso ${curso}${modTxt}. `
+    + `Consulte o edital e os procedimentos em www.ifnmg.edu.br/teofilootoni. `
+    + `Atenciosamente, Comissão de Matrícula.`;
+}
+
+// Motivo da convocação para o edital (técnico e curto), para dar transparência:
+// explica por que o candidato foi chamado naquela vaga. Usa o motivo do log
+// (fonte auditável) para detectar se foi classificação direta ou remanejamento;
+// monta a frase curta com as siglas de inscrição e de convocação.
+//   classificado direto:  'AC (classificação direta)'
+//   remanejado:           'LB_PPI → AC (remanejamento)'
+//   lista de espera:      'AC (lista de espera)'
+function motivoEdital(cv){
+  const ins = cv.modalidade_inscricao || '';
+  const conv = cv.modalidade_convocacao || '';
+  const motivo = (cv.motivo_convocacao || '').toLowerCase();
+  let tipo = '';
+  if (motivo.includes('remanej')) tipo = 'remanejamento';
+  else if (motivo.includes('interesse') || motivo.includes('não respondeu') || motivo.includes('espera')) tipo = 'lista de espera';
+  else if (motivo.includes('classificado pela banca')) tipo = 'classificação direta';
+  // monta o texto
+  if (tipo === 'remanejamento' && ins && conv && ins !== conv)
+    return `${ins} → ${conv} (remanejamento)`;
+  if (tipo) return `${conv}${tipo === 'classificação direta' ? '' : ''} (${tipo})`;
+  // sem log: cai nas modalidades
+  if (ins && conv && ins !== conv) return `${ins} → ${conv} (remanejamento)`;
+  return conv ? `${conv} (classificação)` : '—';
+}
+
+// Rótulo legível do resultado da matrícula/chamada (ou 'Pendente' se ainda não lançado).
+function rotuloResultado(res){
+  const m = {
+    HOMOLOGADO:'Homologado', INDEFERIDO:'Indeferido',
+    NAO_COMPARECEU:'Não compareceu', NAO_REALIZOU:'Não realizou',
+    DESISTENTE:'Desistente',
+  };
+  return res ? (m[res] || res) : 'Pendente';
+}
+
+// Copia um texto tabular (TSV) para a área de transferência, com fallback em modal.
+async function copiarTabela(texto, titulo, okMsg){
+  try {
+    await navigator.clipboard.writeText(texto);
+    toast(okMsg);
+  } catch(e){
+    modal(`<h2>${titulo}</h2>
+      <p class="hint">Não consegui copiar automaticamente. Selecione o texto abaixo e copie (Ctrl+C):</p>
+      <textarea style="width:100%;height:240px;font-family:monospace;font-size:.8rem">${texto.replace(/</g,'&lt;')}</textarea>`);
+  }
+}
+
 window.copiarContatos = async (chamadaId)=>{
   if (!chamadasDados) return;
   const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
   if (!ch){ toast('Chamada não encontrada.', true); return; }
   const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
-  const cab = ['Nome','Inscrição','Curso','Modalidade','E-mail','Telefone'];
+  const cab = ['Nome','Curso','Modalidade','E-mail','Telefone','Mensagem'];
   const linhas = convs.map(cv=>[
-    cv.nome||'', cv.inscricao||'', cv.curso_nome||'',
-    cv.modalidade_convocacao||'', cv.email||'', cv.telefone||''
+    cv.nome||'', cv.curso_nome||'',
+    cv.modalidade_convocacao||'', cv.email||'', cv.telefone||'',
+    mensagemConvocacao(cv, ch.numero)
   ].join('\t'));
   const texto = [cab.join('\t'), ...linhas].join('\n');
   const semContato = convs.filter(cv=>!cv.email && !cv.telefone).length;
-  try {
-    await navigator.clipboard.writeText(texto);
-    let msg = `${convs.length} contato(s) copiado(s). Cole no Excel, Sheets ou numa mensagem.`;
-    if (semContato) msg += ` (${semContato} sem e-mail/telefone cadastrado)`;
-    toast(msg);
-  } catch(e){
-    // fallback: mostra o texto num modal para copiar manualmente
-    modal(`<h2>Contatos da ${ch.numero}ª chamada</h2>
-      <p class="hint">Não consegui copiar automaticamente. Selecione o texto abaixo e copie (Ctrl+C):</p>
-      <textarea style="width:100%;height:240px;font-family:monospace;font-size:.8rem">${texto.replace(/</g,'&lt;')}</textarea>`);
-  }
+  let msg = `${convs.length} contato(s) copiado(s). Cole no Excel, Sheets ou numa mensagem.`;
+  if (semContato) msg += ` (${semContato} sem e-mail/telefone cadastrado)`;
+  copiarTabela(texto, `Contatos da ${ch.numero}ª chamada`, msg);
+};
+
+// Copia os dados formatados para publicação no edital: Nome, CPF mascarado, Curso,
+// Modalidade da chamada e Resultado. Inclui todos os convocados (menos desistentes).
+window.copiarDadosEdital = async (chamadaId)=>{
+  if (!chamadasDados) return;
+  const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
+  if (!ch){ toast('Chamada não encontrada.', true); return; }
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
+  if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
+  const cab = ['Nome','CPF','Curso','Modalidade','Motivo da convocação','Resultado'];
+  const linhas = convs.map(cv=>[
+    cv.nome||'', mascararCpf(cv.cpf), cv.curso_nome||'',
+    cv.modalidade_convocacao||'', motivoEdital(cv), rotuloResultado(cv.resultado)
+  ].join('\t'));
+  const texto = [cab.join('\t'), ...linhas].join('\n');
+  copiarTabela(texto, `Dados para o edital — ${ch.numero}ª chamada`,
+    `${convs.length} registro(s) copiado(s) com CPF mascarado. Cole na tabela do edital.`);
 };
 
 function renderChamadas(){
@@ -558,7 +778,8 @@ function renderChamadas(){
           </div>
           <div class="chamada-acoes">
             <span class="chamada-data">${dataBR(ch.criado_em)}</span>
-            <button class="btn-ghost" title="Copiar nome, inscrição, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">📋 Copiar contatos</button>
+            <button class="btn-ghost btn-ico" title="Copiar nome, curso, modalidade, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">${ico('copia')} Copiar contatos</button>
+            <button class="btn-ghost btn-ico" title="Copiar tabela para o edital: nome, CPF mascarado, curso, modalidade e resultado" onclick="copiarDadosEdital(${ch.id})">${ico('documento')} Copiar dados edital</button>
             ${btnHomologar}
             ${ch.excluivel ? `<button class="btn-excluir so-admin" onclick="excluirChamada(${ch.id}, ${ch.numero})">－ Excluir chamada</button>` : ''}
           </div>
@@ -597,27 +818,29 @@ function blocoConsulta(ch){
     if (cv.resultado === 'EM_CONSULTA'){
       estado = '<span class="tarja t-espera">Em consulta</span>';
       acoes = `<div class="acoes-consulta">
-          <button class="btn-mini btn-ok" title="Tem interesse" onclick="responderConsulta(${cv.id},'INTERESSE')">✓</button>
+          <button class="btn-mini btn-ok" title="Tem interesse" onclick="responderConsulta(${cv.id},'INTERESSE')">${ico('check',16)}</button>
           <button class="btn-mini btn-neutro" title="Não respondeu ao contato" onclick="responderConsulta(${cv.id},'NAO_RESPONDEU')">—</button>
-          <button class="btn-mini btn-no" title="Desistiu da vaga" onclick="responderConsulta(${cv.id},'DESISTIU')">✗</button>
+          <button class="btn-mini btn-no" title="Desistiu da vaga" onclick="responderConsulta(${cv.id},'DESISTIU')">${ico('x',16)}</button>
         </div>`;
     } else if (cv.resultado === 'DESISTENTE'){
       estado = '<span class="tarja t-erro">Desistiu</span>';
       const termo = cv.termo_link
-        ? `<a href="${cv.termo_link}" target="_blank" class="termo-link" title="Abrir termo">📎 termo</a>
-           <button class="btn-mini" title="Editar link do termo" onclick="editarTermo(${cv.id}, ${JSON.stringify(cv.termo_link)})">✎</button>`
-        : `<button class="btn-termo-pendente" onclick="editarTermo(${cv.id}, null)">⚠ termo pendente</button>`;
+        ? `<a href="${cv.termo_link}" target="_blank" class="termo-link" title="Abrir termo">termo</a>
+           <button class="btn-mini" title="Editar link do termo" onclick="editarTermo(${cv.id}, ${JSON.stringify(cv.termo_link)})">${ico('lapis')}</button>`
+        : `<button class="btn-termo-pendente btn-ico" onclick="editarTermo(${cv.id}, null)">${ico('alerta',14)} termo pendente</button>`;
       acoes = `<div class="acoes-consulta">
           ${termo}
-          <button class="btn-mini" title="Desfazer" onclick="desfazerConsulta(${cv.id})">↺</button>
+          <button class="btn-mini" title="Desfazer" onclick="desfazerConsulta(${cv.id})">${ico('desfazer')}</button>
         </div>`;
     } else if (cv.resultado === 'CONVOCADO_NR'){
       estado = '<span class="tarja t-carimbo">Não respondeu (convocado)</span>';
-      acoes = `<button class="btn-mini" title="Desfazer" onclick="desfazerConsulta(${cv.id})">↺</button>`;
+      acoes = `<button class="btn-mini btn-no" title="Marcar desistência (puxa o próximo)" onclick="desistirMontagem(${cv.id})">${ico('x',16)}</button>
+        <button class="btn-mini" title="Desfazer" onclick="desfazerConsulta(${cv.id})">${ico('desfazer')}</button>`;
     } else {
-      // resultado NULL = manifestou interesse, virou convocado
-      estado = '<span class="tarja t-ok">Tem interesse (convocado)</span>';
-      acoes = `<button class="btn-mini" title="Desfazer" onclick="desfazerConsulta(${cv.id})">↺</button>`;
+      // resultado NULL = convocado (manifestou interesse, ou convocado direto na 1ª)
+      estado = '<span class="tarja t-ok">Convocado</span>';
+      acoes = `<button class="btn-mini btn-no" title="Marcar desistência (puxa o próximo)" onclick="desistirMontagem(${cv.id})">${ico('x',16)}</button>
+        <button class="btn-mini" title="Desfazer" onclick="desfazerConsulta(${cv.id})">${ico('desfazer')}</button>`;
     }
     return `<tr>
       <td><span class="nome-link" onclick="ficha(${cv.candidato_id})">${cv.nome}</span></td>
@@ -640,9 +863,9 @@ function blocoConsulta(ch){
       </div>
       <div class="chamada-acoes">${btnPublicar}${btnCancelar}</div>
     </header>
-    <p class="hint" style="margin:4px 0 10px">Consulte cada candidato: marque <b>Interesse</b> (entra na
-      chamada) ou <b>Desistiu</b> (sai do processo e o próximo da fila entra em consulta).
-      Ao terminar, publique a chamada.</p>
+    <p class="hint" style="margin:4px 0 10px">${emConsulta.length
+      ? 'Consulte cada candidato em consulta: marque <b>Interesse</b> (entra na chamada) ou <b>Desistiu</b> (sai do processo e o próximo da fila entra em consulta). Ao terminar, publique a chamada.'
+      : 'Os candidatos abaixo estão <b>convocados</b>. Se alguém já formalizou <b>desistência</b>, clique em ✗ para marcá-la: o próximo elegvel entra em consulta. Ao terminar, publique a chamada.'}</p>
     <div class="tabela-scroll">
       <table class="grid">
         <tr><th>Candidato</th><th>Inscrição</th><th>Modalidade</th><th>Situação</th><th>Ação</th></tr>
@@ -691,13 +914,22 @@ function linhaConv(cv, corrigivel){
     <td><span class="nome-link" onclick="ficha(${cv.candidato_id})">${cv.nome}</span></td>
     <td class="num">${cv.inscricao}</td>
     <td><span class="tarja ${cv.modalidade_convocacao==='AC'?'t-neutro':'t-carimbo'}">${cv.modalidade_convocacao}</span>${reman}</td>
-    <td>${cv.resultado ? tarjaResultado(cv.resultado, cv.termo_link) : '<span class="tarja t-espera">Aguardando</span>'}</td>
+    <td>${cv.resultado ? tarjaResultado(cv.resultado, cv.termo_link) : '<span class="tarja t-espera">Aguardando</span>'}${btnTermoPublicada(cv)}</td>
     <td>${acoes}</td></tr>`;
+}
+
+// Botão de termo numa chamada JÁ PUBLICADA: só para quem desistiu. Permite
+// anexar o termo que chegou depois, ou editar/trocar o link já salvo.
+function btnTermoPublicada(cv){
+  if (cv.resultado !== 'DESISTENTE') return '';
+  return cv.termo_link
+    ? ` <button class="btn-mini" title="Editar o link do termo de desistência" onclick="editarTermo(${cv.id}, ${JSON.stringify(cv.termo_link)})">${ico('lapis')}</button>`
+    : ` <button class="btn-termo-pendente btn-ico" title="Anexar o termo de desistência (chegou depois)" onclick="editarTermo(${cv.id}, null)">${ico('alerta',14)} anexar termo</button>`;
 }
 function tarjaResultado(r, termoLink){
   // Desistente com termo anexado vira um link clicável que abre o documento.
   if (r === 'DESISTENTE' && termoLink){
-    return `<a href="${termoLink}" target="_blank" class="tarja t-erro tarja-link" title="Abrir termo de desistência">Desistente 📎</a>`;
+    return `<a href="${termoLink}" target="_blank" class="tarja t-erro tarja-link" title="Abrir termo de desistência">Desistente</a>`;
   }
   const map = {HOMOLOGADO:['t-ok','Homologado'], INDEFERIDO:['t-erro','Indeferido'],
     NAO_COMPARECEU:['t-erro','Não compareceu'], NAO_REALIZOU:['t-erro','Não realizou'],
@@ -826,6 +1058,22 @@ window.responderConsulta = async (convId, resposta)=>{
   }
 };
 
+window.desistirMontagem = async (convId)=>{
+  if (!confirm('Registrar DESISTÊNCIA deste convocado? Ele sai do processo por completo '
+    + '(desiste da cota E da AC) e não será mais convocado. O próximo elegvel entra em '
+    + 'consulta nesta chamada. Você pode desfazer enquanto a chamada não for publicada.')) return;
+  try{
+    const r = await api(`/api/convocacao/${convId}/desistir-montagem`, {method:'POST', body:form({})});
+    toast(r.proximo ? `Desistência registrada. Próximo em consulta: ${r.proximo}.`
+                    : 'Desistência registrada. Não há mais ninguém na fila desta vaga.');
+    carregarChamadas();
+  }catch(e){
+    let msg = e.message;
+    try{ msg = JSON.parse(e.message).detail || msg; }catch(_){}
+    toast(msg, true);
+  }
+};
+
 window.desfazerConsulta = async (convId)=>{
   try{
     await api(`/api/consulta/${convId}/desfazer`, {method:'POST'});
@@ -839,14 +1087,17 @@ window.desfazerConsulta = async (convId)=>{
 };
 
 // Adiciona/edita o link do termo de desistência (documento externo, ex.: Drive).
-window.editarTermo = async (convId, linkAtual)=>{
+// Funciona na chamada (em montagem ou publicada) e também na ficha: se
+// recarregarFichaId for passado, reabre a ficha daquele candidato após salvar.
+window.editarTermo = async (convId, linkAtual, recarregarFichaId=null)=>{
   const link = prompt('Cole o link do termo de desistência (ex.: link do PDF no '
     + 'Google Drive). Deixe em branco para remover o link.', linkAtual || '');
   if (link === null) return;  // cancelou
   try{
     await api(`/api/convocacao/${convId}/termo`, {method:'POST', body:form({link})});
     toast(link.trim() ? 'Termo anexado.' : 'Link do termo removido.');
-    carregarChamadas();
+    if (recarregarFichaId) ficha(recarregarFichaId);
+    else carregarChamadas();
   }catch(e){
     let msg = e.message;
     try{ msg = JSON.parse(e.message).detail || msg; }catch(_){}
@@ -977,9 +1228,11 @@ function statusVaga(s, semElegivel){
   const [c,t] = m[s]||['t-neutro',s]; return `<span class="tarja ${c}">${t}</span>`;
 }
 window.liberar = async (id)=>{
-  if (!confirm('Liberar esta vaga (perda por 10 dias úteis letivos)? Reabrirá pela modalidade da última matrícula.')) return;
+  if (!confirm('Liberar esta vaga por DESISTÊNCIA APÓS O INÍCIO das aulas? O candidato '
+    + 'que ocupava a vaga passa para “Desistiu após início” e a vaga reabre pela '
+    + 'modalidade da última matrícula, para o próximo da fila.')) return;
   await api(`/api/vaga/${id}/liberar`, {method:'POST'});
-  toast('Vaga liberada.'); carregarVagas();
+  toast('Vaga liberada; candidato marcado como “Desistiu após início”.'); carregarVagas();
 };
 
 // ---- Log ----
@@ -1024,7 +1277,7 @@ function renderLog(){
     const cursoTag = l.curso_nome ? ` ${chipCurso(l.curso_nome)}` : '';
     // link do termo de desistência nas linhas de ação DESISTENTE que têm termo
     const termoTag = (l.acao === 'DESISTENTE' && l.termo_link)
-      ? ` <a href="${l.termo_link}" target="_blank" class="termo-link" title="Abrir termo">📎 termo</a>` : '';
+      ? ` <a href="${l.termo_link}" target="_blank" class="termo-link" title="Abrir termo">termo</a>` : '';
     return `
     <div class="log-item">
       <div><span class="log-acao a-${l.acao}">${l.acao.replace(/_/g,' ')}</span></div>
@@ -1265,8 +1518,11 @@ async function buscarCandidatos(q){
 window.ficha = async (id)=>{
   const d = await api(`/api/candidato/${id}`);
   const c = d.candidato;
-  const pos = ['ac','li_ep','li_ppi','li_q','li_pcd','lb_ep','lb_ppi','lb_q','lb_pcd','v_efa','v_pcd']
-    .filter(k=>c['pos_'+k]!=null).map(k=>`${k.toUpperCase()}: ${c['pos_'+k]}`).join(' · ') || '—';
+  let pos = ['ac','li_ep','li_ppi','li_q','li_pcd','lb_ep','lb_ppi','lb_q','lb_pcd','v_efa','v_pcd']
+    .filter(k=>c['pos_'+k]!=null).map(k=>`${k.toUpperCase()}: ${c['pos_'+k]}`).join(' · ');
+  // Quem a banca classificou em AC dentro das vagas não tem posição em lista de cota:
+  // o que ordena é a posição geral. Mostra ela em vez de '—'.
+  if (!pos) pos = (c.posicao_geral != null) ? `Geral: ${c.posicao_geral}` : '—';
   // rótulo da verificação conforme as listas do candidato (PPI -> hetero, Q -> documental)
   const temPPI = c.pos_lb_ppi != null || c.pos_li_ppi != null;
   const temQ = c.pos_lb_q != null || c.pos_li_q != null;
@@ -1284,7 +1540,7 @@ window.ficha = async (id)=>{
       <div class="ficha-linha"><span>E-mail</span><span>${c.email||'—'}</span></div>
       <div class="ficha-linha"><span>Telefone</span>
         <span>${c.telefone||'—'}
-          <button class="btn-acao" style="margin-left:8px" onclick="editarContato()">✎ Editar contato</button>
+          <button class="btn-acao btn-ico" style="margin-left:8px" onclick="editarContato()">${ico('lapis',13)} Editar contato</button>
         </span>
       </div>
     </div>
@@ -1292,14 +1548,15 @@ window.ficha = async (id)=>{
     <div class="ficha-linha"><span title="Modalidade (cota ou ampla concorrência) pela qual o candidato se inscreveu no processo.">Modalidade inscrição</span><span>${c.modalidade_inscricao||'—'}</span></div>
     <div class="ficha-linha"><span title="Modalidade em que a banca efetivamente classificou o candidato. Pode diferir da inscrição.">Modalidade classificação</span><span>${c.modalidade_classificacao||'—'}</span></div>
     <div class="ficha-linha"><span title="Nota final do candidato, conforme a classificação oficial da banca.">Nota</span><span>${c.nota??'—'}</span></div>
-    <div class="ficha-linha"><span title="Posição do candidato em cada lista de modalidade em que ele figura, exatamente como veio da banca.">Classificação original (posições)</span><span>${pos}</span></div>
+    <div class="ficha-linha"><span title="Posição do candidato em cada lista de modalidade em que ele figura, como veio da banca. Quem foi classificado em AC dentro das vagas não tem posição em lista de cota: mostra-se a posição geral (classificação por nota).">Classificação original (posições)</span><span>${pos}</span></div>
     <div class="ficha-linha"><span title="Situação na verificação de banca (heteroidentificação PPI ou análise documental Quilombola): se foi convocado e, se já julgado, o resultado.">${rotuloVerif}</span><span>${statusHetero(c)}</span></div>
     <div class="ficha-linha"><span title="Quando um candidato de cota é indeferido ou falta à verificação, ele perde o direito às cotas e passa a concorrer só em ampla concorrência (AC).">Cotas bloqueadas</span><span>${c.cotas_bloqueadas?'SIM':'não'}</span></div>
     <div class="ficha-linha"><span title="Marca se o candidato já usou a única oportunidade de ser chamado em cota de reserva (§19). Depois disso, ele não é remanejado para outra cota.">Já chamado em reserva</span><span>${c.ja_chamado_reserva?'SIM':'não'}</span></div>
     <div class="ficha-linha"><span title="Indica se a matrícula do candidato já foi efetivada no sistema.">Matriculado</span><span>${c.matriculado?'SIM':'não'}</span></div>
     <div class="ficha-linha"><span title="Modalidade (cota ou ampla concorrência) em que a matrícula foi efetivada. Pode diferir da classificação original em caso de remanejamento.">Modalidade da matrícula</span><span>${c.modalidade_matricula||'—'}</span></div>
     <div class="ficha-linha"><span title="Situação atual do candidato no fluxo do processo (aguardando, convocado, matriculado, desistente, etc.).">Situação atual</span><span><b>${c.situacao_atual}</b></span></div>
-    ${c.termo_link ? `<div class="ficha-linha"><span>Termo de desistência</span><span><a href="${c.termo_link}" target="_blank" class="btn-termo">Abrir termo</a></span></div>` : ''}
+    ${linhaChance(d.chance)}
+    ${linhaTermoFicha(c, d.candidato.desistencia_conv_id)}
     <h2 style="font-size:1rem;margin-top:20px">Histórico</h2>
     ${d.historico.length ? d.historico.map(h=>{
       const sufixoChamada = (h.chamada_tipo === 'MATRICULA' && h.chamada_numero)

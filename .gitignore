@@ -18,3 +18,7 @@ Thumbs.db
 
 # Backups locais criados pela manutenção (não subir)
 .backup_*/
+
+# preview temporário de ícones (não subir)
+_preview_*.html
+_preview_lista.html

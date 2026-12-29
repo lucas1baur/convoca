@@ -13,24 +13,27 @@ Princípios de modelagem (derivados da Especificação Funcional):
 
 import sqlite3
 import os
-import time
 import hashlib
 import hmac
 import secrets
 from pathlib import Path
 
-# Fuso horário da aplicação. Os registros gravam a data com
-# datetime('now','localtime'), que usa o fuso do sistema. No Render o servidor
-# roda em UTC, o que deixava os horários 3h adiantados. Fixamos o fuso de
-# Brasília aqui (configurável por CONVOCA_TZ) para que a data gravada fique
-# sempre no horário local, independente do servidor. Vale inclusive para as
-# tabelas já existentes, pois corrige a resolução de 'localtime' em tempo de
-# execução (não depende do DEFAULT gravado no schema).
-os.environ.setdefault("TZ", os.environ.get("CONVOCA_TZ", "America/Sao_Paulo"))
-try:
-    time.tzset()  # aplica o TZ ao processo (POSIX; no Windows local é no-op)
-except AttributeError:
-    pass
+# Fuso horário dos registros (criado_em). As datas são gravadas com
+# datetime('now','-3 hours'): partimos de 'now' (que o SQLite dá SEMPRE em UTC,
+# em qualquer sistema) e subtraímos 3 horas para o horário de Brasília (UTC-3).
+# É portável — funciona igual no Windows local e no Render — e não depende do
+# fuso do sistema operacional nem da variável TZ (que no Windows não é confiável).
+# O Brasil não tem mais horário de verão desde 2019, então o offset é fixo.
+_OFFSET_BRASILIA = "-3 hours"
+
+
+def agora():
+    """Data/hora atual no horário de Brasília (UTC-3), como 'AAAA-MM-DD HH:MM:SS'.
+    Portável: calcula a partir do UTC, sem depender do fuso do sistema operacional
+    nem da variável TZ. Usado para gravar criado_em de forma consistente no
+    Windows (local) e no Render (UTC). O Brasil não tem horário de verão desde 2019."""
+    from datetime import datetime, timezone, timedelta
+    return (datetime.now(timezone.utc) + timedelta(hours=-3)).strftime("%Y-%m-%d %H:%M:%S")
 
 # Caminho do banco. Localmente cai em convoca_v2.db na pasta do projeto.
 # No Render, a variável de ambiente CONVOCA_DB_PATH aponta para o disco
@@ -82,7 +85,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS processo (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nome TEXT NOT NULL,
-        criado_em TEXT DEFAULT (datetime('now','localtime'))
+        criado_em TEXT DEFAULT (datetime('now','-3 hours'))
     )""")
 
     # ---- Curso -------------------------------------------------------------
@@ -174,7 +177,7 @@ def init_db():
         numero INTEGER NOT NULL,
         tipo TEXT NOT NULL,            -- HETERO | MATRICULA
         em_montagem INTEGER DEFAULT 0,
-        criado_em TEXT DEFAULT (datetime('now','localtime'))
+        criado_em TEXT DEFAULT (datetime('now','-3 hours'))
     )""")
 
     # ---- Convocações (itens de uma chamada) --------------------------------
@@ -209,7 +212,7 @@ def init_db():
         acao TEXT,          -- CONVOCADO | PULADO | REMANEJADA | VAGA_NAO_PREENCHIDA ...
         motivo TEXT,
         autor TEXT,         -- username de quem executou a ação (NULL = legado/sistema)
-        criado_em TEXT DEFAULT (datetime('now','localtime'))
+        criado_em TEXT DEFAULT (datetime('now','-3 hours'))
     )""")
 
     # ---- Usuários do sistema (acesso e perfis) -----------------------------
@@ -224,7 +227,7 @@ def init_db():
         senha_hash TEXT NOT NULL,
         perfil TEXT NOT NULL DEFAULT 'operador',   -- 'admin' | 'operador'
         ativo INTEGER NOT NULL DEFAULT 1,
-        criado_em TEXT DEFAULT (datetime('now','localtime'))
+        criado_em TEXT DEFAULT (datetime('now','-3 hours'))
     )""")
 
     # ---- Registro de acesso (auditoria de login) ---------------------------
@@ -235,7 +238,7 @@ def init_db():
         username TEXT,
         evento TEXT,        -- LOGIN_OK | LOGIN_FALHA | LOGOUT
         ip TEXT,
-        criado_em TEXT DEFAULT (datetime('now','localtime'))
+        criado_em TEXT DEFAULT (datetime('now','-3 hours'))
     )""")
 
     conn.commit()
@@ -367,8 +370,8 @@ def atualizar_usuario(user_id, nome=None, perfil=None, ativo=None, senha=None):
 def registrar_acesso(username, evento, ip=None):
     """Grava um evento de acesso (LOGIN_OK | LOGIN_FALHA | LOGOUT)."""
     conn = get_conn()
-    conn.execute("INSERT INTO log_acesso (username, evento, ip) VALUES (?,?,?)",
-                 (username, evento, ip))
+    conn.execute("INSERT INTO log_acesso (username, evento, ip, criado_em) VALUES (?,?,?,?)",
+                 (username, evento, ip, agora()))
     conn.commit()
     conn.close()
 

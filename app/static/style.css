@@ -301,7 +301,8 @@ main{max-width:1100px; margin:0 auto; padding:28px}
 .btn-mini.btn-neutro{background:#f0eee6; color:var(--tinta-suave); border-color:var(--linha)}
 .btn-mini.btn-neutro:hover{background:var(--tinta-suave); color:#fff}
 .sub-titulo{font-size:1.05rem; margin:0 0 4px}
-.travado-aviso{color:var(--tinta-suave); font-style:italic; white-space:nowrap; font-size:.78rem}
+.travado-aviso{color:var(--tinta-suave); display:inline-flex; align-items:center; justify-content:center}
+.travado-aviso svg{opacity:.65}
 
 /* Filtros da rastreabilidade */
 .log-filtros{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
@@ -462,3 +463,64 @@ body.perfil-operador .so-admin { display: none !important; }
 /* Rótulos da ficha com explicação no title: cursor de ajuda + sublinhado sutil,
    para indicar que há um tooltip ao passar o mouse. */
 .ficha-linha > span[title]{ cursor:help; text-decoration:underline dotted; text-underline-offset:3px; }
+
+/* ---- Ícones SVG (linha fina) ---- */
+.ico{ display:inline-block; vertical-align:-2px; flex:none; }
+/* botões que têm ícone + texto: alinham o conteúdo com um respiro entre eles */
+.btn-ico{ display:inline-flex; align-items:center; gap:6px; }
+.btn-mini .ico{ vertical-align:middle; }
+
+/* ---- Polimento visual: transições suaves nos elementos interativos ---- */
+button, .btn-ghost, .btn-primary, .btn-mini, .btn-acao, .btn-excluir,
+.btn-excluir-curso, .btn-termo-pendente, .nome-link, a.termo-link, .tarja-link{
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease,
+              box-shadow .15s ease, filter .15s ease, opacity .15s ease;
+}
+/* leve destaque ao passar o mouse nos botões de ícone pequenos */
+.btn-mini:hover{ box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+/* foco acessível e discreto (teclado) */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible{
+  outline: 2px solid var(--carimbo); outline-offset: 1px;
+}
+
+/* Card de curso clicável (abre a lista de todos os candidatos) */
+.curso-card-clicavel{ cursor:pointer; }
+.curso-card-clicavel:hover{ box-shadow:0 2px 8px rgba(0,0,0,.10); transform:translateY(-1px); }
+.curso-card-clicavel{ transition:box-shadow .15s ease, transform .15s ease; }
+
+/* ======== Pop-up "lista de candidatos do curso" ======== */
+/* modal mais largo para comportar a tabela com folga */
+.modal-box--largo{ max-width:1000px; }
+
+/* faixa de resumo (contagem por situação) no topo */
+.resumo-situacoes{
+  display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;
+  padding-bottom:14px; border-bottom:1px solid var(--linha);
+}
+.resumo-chip{
+  display:inline-flex; align-items:center; gap:6px;
+  background:var(--papel); border:1px solid var(--linha);
+  border-radius:999px; padding:4px 10px 4px 6px; font-size:.82rem;
+}
+.resumo-chip b{ font-size:.9rem; color:var(--tinta); }
+
+/* área rolável da lista, com cabeçalho fixo */
+.lista-cand{ max-height:62vh; overflow:auto; border:1px solid var(--linha); border-radius:4px; }
+.grid-cand{ width:100%; border-collapse:collapse; font-size:.9rem; }
+.grid-cand thead th{
+  position:sticky; top:0; z-index:1;
+  background:var(--papel); color:var(--tinta-suave);
+  text-align:left; font-weight:600; font-size:.74rem; letter-spacing:.02em;
+  text-transform:uppercase; padding:10px 12px; border-bottom:1px solid var(--linha);
+  white-space:nowrap;
+}
+.grid-cand tbody td{
+  padding:10px 12px; border-bottom:1px solid #eeece5; vertical-align:middle;
+}
+.grid-cand tbody tr{ cursor:pointer; transition:background-color .12s ease; }
+.grid-cand tbody tr:hover{ background:var(--carimbo-fundo); }
+.grid-cand tbody tr:last-child td{ border-bottom:none; }
+.grid-cand .col-pos{ width:52px; text-align:center; color:var(--tinta-suave); }
+.grid-cand .col-nome{ font-weight:600; color:var(--carimbo); min-width:200px; }
+.grid-cand .num{ font-variant-numeric:tabular-nums; }
+.grid-cand .celula-vazia{ color:var(--linha); }

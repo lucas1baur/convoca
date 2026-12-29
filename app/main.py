@@ -224,7 +224,7 @@ def criar_processo(request: Request, nome: str = Form(...)):
     exigir_admin(request)
     conn = db.get_conn()
     cur = conn.cursor()
-    cur.execute("INSERT INTO processo (nome) VALUES (?)", (nome,))
+    cur.execute("INSERT INTO processo (nome, criado_em) VALUES (?,?)", (nome, db.agora()))
     pid = cur.lastrowid
     conn.commit(); conn.close()
     return {"id": pid, "nome": nome}
@@ -472,6 +472,16 @@ def consulta_responder(convocacao_id: int, resposta: str = Form(...),
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.post("/api/convocacao/{convocacao_id}/desistir-montagem")
+def desistir_montagem(convocacao_id: int, termo_link: str = Form(None)):
+    """Marca desistência de um convocado numa chamada EM MONTAGEM (inclusive a 1ª)
+    e puxa o próximo elegvel. termo_link opcional."""
+    try:
+        return motor.desistir_na_montagem(convocacao_id, termo_link)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/api/consulta/{convocacao_id}/termo")
 def consulta_termo(convocacao_id: int, link: str = Form(None)):
     """Grava/atualiza o link do termo de desistência (pode vir depois)."""
@@ -557,9 +567,13 @@ def listar_chamadas(pid: int):
     for ch in chs:
         convs = conn.execute("""
             SELECT cv.id, cv.candidato_id, cv.vaga_id, cv.modalidade_convocacao,
-                   cv.resultado, cv.termo_link, c.nome, c.inscricao,
-                   c.email, c.telefone,
-                   v.modalidade_original, cu.nome curso_nome
+                   cv.resultado, cv.termo_link, c.nome, c.inscricao, c.cpf,
+                   c.email, c.telefone, c.modalidade_inscricao,
+                   v.modalidade_original, cu.nome curso_nome,
+                   (SELECT l.motivo FROM log_decisao l
+                      WHERE l.candidato_id=cv.candidato_id AND l.chamada_id=cv.chamada_id
+                        AND l.acao='CONVOCADO'
+                      ORDER BY l.id DESC LIMIT 1) motivo_convocacao
             FROM convocacao cv
             JOIN candidato c ON c.id=cv.candidato_id
             JOIN curso cu ON cu.id=c.curso_id
@@ -722,6 +736,33 @@ def busca_candidatos(q: str = ""):
     return [dict(r) for r in rows]
 
 
+# --------- Lista geral de candidatos de um curso (retrato atual) -------------
+@app.get("/api/curso/{curso_id}/candidatos")
+def curso_candidatos(curso_id: int):
+    """Retrato de TODOS os candidatos do curso, com a situação atual e, para quem
+    ainda aguarda, a estimativa de chance. Reflete o estado após a última chamada."""
+    conn = db.get_conn()
+    curso = conn.execute("SELECT nome FROM curso WHERE id=?", (curso_id,)).fetchone()
+    if not curso:
+        conn.close(); raise HTTPException(404, detail="Curso não encontrado.")
+    rows = conn.execute("""SELECT c.id, c.posicao_geral, c.inscricao, c.nome,
+               c.modalidade_inscricao, c.modalidade_classificacao, c.nota,
+               c.situacao_banca, e.situacao_atual, e.matriculado, e.modalidade_matricula
+            FROM candidato c JOIN elegibilidade e ON e.candidato_id=c.id
+            WHERE c.curso_id=?
+            ORDER BY (c.posicao_geral IS NULL), c.posicao_geral, c.nome""",
+        (curso_id,)).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        ch = motor.estimar_chance(r["id"])
+        d["chance_faixa"] = ch["faixa"] if ch else None
+        d["chance_detalhe"] = ch.get("detalhe") if ch else None
+        out.append(d)
+    return {"curso": curso["nome"], "total": len(out), "candidatos": out}
+
+
 # --------- Candidato (ficha completa) ----------------------------------------
 @app.post("/api/candidato/{cid}/contato")
 def candidato_contato(cid: int, email: str = Form(""), telefone: str = Form("")):
@@ -751,8 +792,9 @@ def candidato(cid: int):
                            LEFT JOIN chamada ch ON ch.id=l.chamada_id
                            WHERE l.candidato_id=?
                            ORDER BY l.id""", (cid,)).fetchall()
-    # link do termo de desistência, se o candidato desistiu (na convocação DESISTENTE)
-    termo = conn.execute("""SELECT termo_link FROM convocacao
+    # link do termo de desistência, se o candidato desistiu (na convocação DESISTENTE).
+    # Traz também o id da convocação, para permitir anexar/editar o termo pela ficha.
+    termo = conn.execute("""SELECT id, termo_link FROM convocacao
                            WHERE candidato_id=? AND resultado='DESISTENTE'
                            ORDER BY id DESC LIMIT 1""", (cid,)).fetchone()
     conn.close()
@@ -760,7 +802,9 @@ def candidato(cid: int):
         raise HTTPException(404)
     d = dict(c)
     d["termo_link"] = termo["termo_link"] if termo else None
-    return {"candidato": d, "historico": [dict(l) for l in logs]}
+    d["desistencia_conv_id"] = termo["id"] if termo else None
+    chance = motor.estimar_chance(cid)
+    return {"candidato": d, "historico": [dict(l) for l in logs], "chance": chance}
 
 
 if __name__ == "__main__":

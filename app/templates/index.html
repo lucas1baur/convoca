@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Convoca — Controle de Chamadas</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=20261228d">
+<link rel="stylesheet" href="/static/style.css?v=20261229t">
 </head>
 <body>
 <header class="topbar">
@@ -18,10 +18,10 @@
   </div>
   <div class="proc-select">
     <span id="usuarioAtual" class="usuario-atual" title="Usuário logado"></span>
-    <button id="btnConsultar" class="btn-ghost" title="Consultar um candidato em todos os processos">🔍 Consultar</button>
+    <button id="btnConsultar" class="btn-ghost btn-ico" title="Consultar um candidato em todos os processos"><svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg> Consultar</button>
     <select id="processoSel"></select>
     <button id="novoProc" class="btn-ghost so-admin">+ Processo</button>
-    <button id="excluirProc" class="btn-ghost so-admin" title="Excluir o processo selecionado">🗑</button>
+    <button id="excluirProc" class="btn-ghost so-admin btn-ico" title="Excluir o processo selecionado"><svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg></button>
     <a href="/logout" class="btn-ghost" title="Sair do sistema" style="text-decoration:none">Sair</a>
   </div>
 </header>
@@ -209,6 +209,6 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=20261228d"></script>
+<script src="/static/app.js?v=20261229t"></script>
 </body>
 </html>
