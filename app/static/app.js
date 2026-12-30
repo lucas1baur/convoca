@@ -652,6 +652,20 @@ function mascararCpf(cpf){
   return `***.${d.slice(3,6)}.${d.slice(6,9)}-**`;
 }
 
+// Formata um CPF no padrão ###.###.###-## com TODOS os dígitos visíveis (sem
+// máscara). Usado na exportação para o sistema de formulários.
+// CPFs com menos de 11 dígitos são preenchidos com ZERO À ESQUERDA até 11 (caso
+// comum de CPF que perdeu o zero inicial ao ser importado como número:
+// 7432109648 -> 07432109648 -> 074.321.096-48). Com mais de 11 dígitos ou vazio,
+// devolve o que veio sem alterar (não há como adivinhar com segurança).
+function cpfFormatado(cpf){
+  let d = String(cpf||'').replace(/\D/g,'');
+  if (!d) return '';
+  if (d.length < 11) d = d.padStart(11, '0');
+  if (d.length !== 11) return cpf || '';
+  return `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6,9)}-${d.slice(9)}`;
+}
+
 // Normaliza um nome em CAIXA ALTA para "Primeira Maiúscula", mantendo preposições
 // comuns em minúsculo (de, da, do, das, dos, e). Ex.: 'THAIS LOPES DOS SANTOS'
 // -> 'Thais Lopes dos Santos'.
@@ -768,9 +782,8 @@ window.copiarFormularios = async (chamadaId)=>{
   const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
   const cab = ['CPF','Nome','Tipo','Curso','Modalidade','Chamada'];
-  const soDig = cpf => String(cpf||'').replace(/\D/g,'');
   const linhas = convs.map(cv=>[
-    soDig(cv.cpf), cv.nome||'', cv.curso_tipo||'', cv.curso_nome||'',
+    cpfFormatado(cv.cpf), cv.nome||'', cv.curso_tipo||'', cv.curso_nome||'',
     cv.modalidade_convocacao||'', ch.numero
   ].join('\t'));
   const texto = [cab.join('\t'), ...linhas].join('\n');
