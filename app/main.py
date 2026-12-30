@@ -271,6 +271,27 @@ def excluir_processo(pid: int, request: Request):
     return {"ok": True, "nome": nome}
 
 
+@app.post("/api/curso/{curso_id}/tipo")
+def curso_tipo(curso_id: int, request: Request, tipo: str = Form("")):
+    """Define o tipo do curso (Integrado | Subsequente | Superior) ou limpa (vazio).
+    É apenas um rótulo para exibição e exportação ao sistema de formulários: não
+    cria vagas nem altera a geração de chamadas. Qualquer usuário logado pode definir."""
+    t = (tipo or "").strip()
+    validos = {"", "Integrado", "Subsequente", "Superior"}
+    if t not in validos:
+        raise HTTPException(status_code=400,
+                            detail="Tipo inválido. Use Integrado, Subsequente ou Superior.")
+    conn = db.get_conn()
+    cur = conn.cursor()
+    curso = cur.execute("SELECT id FROM curso WHERE id=?", (curso_id,)).fetchone()
+    if not curso:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Curso não encontrado.")
+    cur.execute("UPDATE curso SET tipo=? WHERE id=?", (t or None, curso_id))
+    conn.commit(); conn.close()
+    return {"ok": True, "tipo": t or None}
+
+
 @app.get("/api/processos/{pid}/cursos")
 def cursos(pid: int):
     conn = db.get_conn()
@@ -569,7 +590,7 @@ def listar_chamadas(pid: int):
             SELECT cv.id, cv.candidato_id, cv.vaga_id, cv.modalidade_convocacao,
                    cv.resultado, cv.termo_link, c.nome, c.inscricao, c.cpf,
                    c.email, c.telefone, c.modalidade_inscricao,
-                   v.modalidade_original, cu.nome curso_nome,
+                   v.modalidade_original, cu.nome curso_nome, cu.tipo curso_tipo,
                    (SELECT l.motivo FROM log_decisao l
                       WHERE l.candidato_id=cv.candidato_id AND l.chamada_id=cv.chamada_id
                         AND l.acao='CONVOCADO'

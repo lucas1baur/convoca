@@ -95,6 +95,7 @@ def init_db():
         processo_id INTEGER NOT NULL REFERENCES processo(id),
         codigo TEXT,
         nome TEXT NOT NULL,
+        tipo TEXT,                     -- Integrado | Subsequente | Superior (rotulo p/ exportacao; NAO afeta vagas nem o motor)
         UNIQUE(processo_id, nome)
     )""")
 
@@ -275,6 +276,14 @@ def init_db():
     cols_log = [r["name"] for r in c.execute("PRAGMA table_info(log_decisao)").fetchall()]
     if "autor" not in cols_log:
         c.execute("ALTER TABLE log_decisao ADD COLUMN autor TEXT")
+        conn.commit()
+
+    # adiciona tipo em curso (rotulo Integrado/Subsequente/Superior) se um banco
+    # antigo não tiver a coluna. É apenas um rótulo para exibição e exportação ao
+    # sistema de formulários: NÃO cria vagas nem altera a geração de chamadas.
+    cols_curso = [r["name"] for r in c.execute("PRAGMA table_info(curso)").fetchall()]
+    if "tipo" not in cols_curso:
+        c.execute("ALTER TABLE curso ADD COLUMN tipo TEXT")
         conn.commit()
 
     conn.close()

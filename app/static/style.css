@@ -524,3 +524,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .grid-cand .col-nome{ font-weight:600; color:var(--carimbo); min-width:200px; }
 .grid-cand .num{ font-variant-numeric:tabular-nums; }
 .grid-cand .celula-vazia{ color:var(--linha); }
+
+/* Tipo do curso (rótulo Integrado/Subsequente/Superior) no card do curso */
+.curso-tipo-linha{ margin-top:8px; font-size:.82rem; color:var(--tinta-suave);
+  display:flex; align-items:center; gap:6px; }
+.curso-tipo-linha .btn-mini{ padding:2px 6px; }
+/* Modal de seleção do tipo do curso */
+.tipos-curso{ display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.opt-tipo{ display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.95rem; }
+.opt-tipo input{ margin:0; }

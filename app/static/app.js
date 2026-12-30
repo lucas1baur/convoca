@@ -212,6 +212,9 @@ async function carregarPainel(){
     const btnExcluir = podeExcluir
       ? `<button class="btn-excluir-curso so-admin" onclick="event.stopPropagation(); excluirCurso(${c.id}, '${c.nome.replace(/'/g,"\\'")}')">Excluir curso</button>`
       : `<span class="num" title="Já tem chamada de matrícula gerada">bloqueado (tem chamada)</span>`;
+    const tipoTxt = c.tipo
+      ? `<span class="tarja t-neutro">${c.tipo}</span>`
+      : `<span class="num" title="Tipo não definido">tipo não definido</span>`;
     return `
     <div class="curso-card curso-card-clicavel" style="border-left:5px solid ${cor.borda};background:${cor.fundo}"
          title="Ver todos os candidatos deste curso" onclick="verCandidatosCurso(${c.id})">
@@ -219,6 +222,9 @@ async function carregarPainel(){
       <div class="nums">
         <span><b>${c.candidatos}</b>candidatos</span>
         <span><b>${c.vagas}</b>vagas</span>
+      </div>
+      <div class="curso-tipo-linha">Tipo: ${tipoTxt}
+        <button class="btn-mini" title="Definir o tipo do curso (Integrado/Subsequente/Superior)" onclick="event.stopPropagation(); editarTipoCurso(${c.id}, ${JSON.stringify(c.tipo||'')})">${ico('lapis',13)}</button>
       </div>
       <div class="curso-acoes">${btnExcluir}</div>
     </div>`;
@@ -292,6 +298,40 @@ window.verCandidatosCurso = async (cursoId)=>{
         <tbody>${linhas}</tbody>
       </table>
     </div>`, true);
+};
+
+// Define o tipo do curso (Integrado/Subsequente/Superior). É só um rótulo para
+// exibição e exportação ao sistema de formulários: não mexe em vagas nem no motor.
+window.editarTipoCurso = (id, atual)=>{
+  const opcoes = ['Integrado','Subsequente','Superior'];
+  const radios = opcoes.map(o=>
+    `<label class="opt-tipo"><input type="radio" name="tipoCurso" value="${o}" ${atual===o?'checked':''}> ${o}</label>`
+  ).join('');
+  modal(`
+    <h2>Tipo do curso</h2>
+    <p class="hint">Define o tipo para exibição e exportação ao sistema de formulários. Não altera vagas nem a geração de chamadas.</p>
+    <div class="tipos-curso">${radios}
+      <label class="opt-tipo"><input type="radio" name="tipoCurso" value="" ${!atual?'checked':''}> (sem tipo definido)</label>
+    </div>
+    <div class="form-acoes" style="margin-top:16px">
+      <button class="btn-primary" onclick="salvarTipoCurso(${id})">Salvar</button>
+      <button class="btn-ghost" onclick="fecharModal()">Cancelar</button>
+    </div>`);
+};
+
+window.salvarTipoCurso = async (id)=>{
+  const sel = document.querySelector('input[name="tipoCurso"]:checked');
+  const tipo = sel ? sel.value : '';
+  try{
+    await api(`/api/curso/${id}/tipo`, {method:'POST', body:form({tipo})});
+    toast(tipo ? `Tipo definido: ${tipo}.` : 'Tipo removido.');
+    fecharModal();
+    carregarPainel();
+  }catch(e){
+    let msg = e.message;
+    try{ msg = JSON.parse(e.message).detail || msg; }catch(_){}
+    toast(msg, true);
+  }
 };
 
 window.excluirCurso = async (id, nome)=>{
@@ -718,6 +758,28 @@ window.copiarDadosEdital = async (chamadaId)=>{
     `${convs.length} registro(s) copiado(s) com CPF mascarado. Cole na tabela do edital.`);
 };
 
+// Copia os dados dos convocados para o SISTEMA DE FORMULÁRIOS (TSV), com CPF
+// COMPLETO (sem máscara). Colunas: CPF, Nome, Tipo (do curso), Curso, Modalidade
+// da convocação, Chamada (número). Exclui desistentes. Cola direto em planilha.
+window.copiarFormularios = async (chamadaId)=>{
+  if (!chamadasDados) return;
+  const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
+  if (!ch){ toast('Chamada não encontrada.', true); return; }
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
+  if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
+  const cab = ['CPF','Nome','Tipo','Curso','Modalidade','Chamada'];
+  const soDig = cpf => String(cpf||'').replace(/\D/g,'');
+  const linhas = convs.map(cv=>[
+    soDig(cv.cpf), cv.nome||'', cv.curso_tipo||'', cv.curso_nome||'',
+    cv.modalidade_convocacao||'', ch.numero
+  ].join('\t'));
+  const texto = [cab.join('\t'), ...linhas].join('\n');
+  const semTipo = convs.filter(cv=>!cv.curso_tipo).length;
+  let msg = `${convs.length} registro(s) copiado(s) com CPF completo. Cole no sistema de formulários.`;
+  if (semTipo) msg += ` (${semTipo} sem tipo de curso definido — defina no card do curso)`;
+  copiarTabela(texto, `Dados para formulários — ${ch.numero}ª chamada`, msg);
+};
+
 // escapa texto para ir dentro de HTML
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
@@ -860,6 +922,7 @@ function renderChamadas(){
             <button class="btn-ghost btn-ico" title="Copiar nome, curso, modalidade, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">${ico('copia')} Copiar contatos</button>
             <button class="btn-ghost btn-ico" title="Copiar tabela para o edital: nome, CPF mascarado, curso, modalidade e resultado" onclick="copiarDadosEdital(${ch.id})">${ico('documento')} Copiar dados edital</button>
             <button class="btn-ghost btn-ico" title="Copiar como TABELA formatada (Ordem, Nome, CPF, Modalidade, Motivo) para colar direto no SEI" onclick="copiarEditalTabela(${ch.id})">${ico('documento')} Copiar edital (tabela)</button>
+            <button class="btn-ghost btn-ico" title="Copiar para o sistema de formulários (TSV): CPF completo, Nome, Tipo, Curso, Modalidade, Chamada" onclick="copiarFormularios(${ch.id})">${ico('copia')} Copiar p/ formulários</button>
             ${btnHomologar}
             ${ch.excluivel ? `<button class="btn-excluir so-admin" onclick="excluirChamada(${ch.id}, ${ch.numero})">－ Excluir chamada</button>` : ''}
           </div>
