@@ -706,7 +706,8 @@ window.copiarDadosEdital = async (chamadaId)=>{
   if (!chamadasDados) return;
   const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
   if (!ch){ toast('Chamada não encontrada.', true); return; }
-  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE')
+    .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'', 'pt', {sensitivity:'base'}));
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
   const cab = ['Nº','Nome','CPF','Curso','Modalidade','Motivo da convocação','Resultado'];
   const linhas = convs.map((cv,i)=>[
@@ -727,7 +728,8 @@ window.copiarEditalTabela = async (chamadaId)=>{
   if (!chamadasDados) return;
   const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
   if (!ch){ toast('Chamada não encontrada.', true); return; }
-  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE')
+    .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'', 'pt', {sensitivity:'base'}));
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
 
   const thEstilo = 'border:1px solid #000;padding:4px 8px;text-align:center;font-weight:bold;background:#d9d9d9';
