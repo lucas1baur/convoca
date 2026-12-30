@@ -19,7 +19,11 @@ services:
     envVars:
       - key: CONVOCA_DB_PATH
         value: /var/data/convoca_v2.db   # banco fica no disco persistente
+      - key: CONVOCA_ADMIN_USER
+        sync: false          # usuário do administrador fixo (defina no painel; ex.: lucas)
+      - key: CONVOCA_ADMIN_SENHA
+        sync: false          # senha do administrador fixo (defina no painel)
       - key: CONVOCA_SENHA
-        sync: false          # defina a senha de acesso no painel do Render
+        sync: false          # (legado) usada como senha do admin se CONVOCA_ADMIN_SENHA não existir
       - key: CONVOCA_SECRET
         generateValue: true  # o Render gera uma chave secreta forte automaticamente
