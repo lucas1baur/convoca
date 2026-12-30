@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import db, importador, motor, modelo
+from . import db, importador, motor, modelo, edital
 from .remanejamento import (seed_regras, get_ordem_completa, salvar_ordem,
                             modalidades_disponiveis)
 from fastapi.responses import Response
@@ -588,6 +588,18 @@ def listar_chamadas(pid: int):
                     "convocacoes": [dict(x) for x in convs]})
     conn.close()
     return out
+
+
+@app.get("/api/chamada/{chamada_id}/edital-notas")
+def edital_notas(chamada_id: int):
+    """Devolve as notas de legenda (origem da vaga) para a tabela do edital.
+    Mapa {convocacao_id: nota}. A numeração (1),(2)... é feita no front, na ordem
+    em que ele renderiza as linhas, para a marca bater com o número da nota."""
+    conn = db.get_conn()
+    try:
+        return edital.notas_por_chamada(conn, chamada_id)
+    finally:
+        conn.close()
 
 
 @app.post("/api/convocacao/{cid}/resultado")

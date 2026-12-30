@@ -706,8 +706,7 @@ window.copiarDadosEdital = async (chamadaId)=>{
   if (!chamadasDados) return;
   const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
   if (!ch){ toast('Chamada não encontrada.', true); return; }
-  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE')
-    .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'', 'pt', {sensitivity:'base'}));
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
   const cab = ['Nº','Nome','CPF','Curso','Modalidade','Motivo da convocação','Resultado'];
   const linhas = convs.map((cv,i)=>[
@@ -722,34 +721,74 @@ window.copiarDadosEdital = async (chamadaId)=>{
 // escapa texto para ir dentro de HTML
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
-// Copia os dados do edital como TABELA HTML formatada (colar direto no SEI/Word).
-// Formato: Ordem, Nome, CPF (mascarado), Modalidade de convocação, Motivo da convocação.
+// Copia os dados do edital como TABELA HTML formatada (colar direto no SEI/Word),
+// NO PADRÃO DO MODELO OFICIAL: colunas Ordem, CPF, Nome, Modalidade de convocação.
+// Quem ocupa vaga NÃO-direta (remanejamento, desistência, não homologação, §37)
+// recebe uma marca (n) ao lado da modalidade, e no RODAPÉ sai a legenda numerada,
+// em fonte bem pequena, explicando a origem de cada vaga. As notas vêm do backend
+// (/api/chamada/{id}/edital-notas), reconstruídas da trilha de logs — nada inventado.
 window.copiarEditalTabela = async (chamadaId)=>{
   if (!chamadasDados) return;
   const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
   if (!ch){ toast('Chamada não encontrada.', true); return; }
-  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE')
-    .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'', 'pt', {sensitivity:'base'}));
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
+
+  // busca as notas de origem (mapa {convocacao_id: nota}); se falhar, segue sem legenda
+  let notasMap = {};
+  try { notasMap = await api(`/api/chamada/${chamadaId}/edital-notas`) || {}; }
+  catch(_){ notasMap = {}; }
+
+  // numera as marcas na MESMA ordem das linhas (ordem da listagem = ordem do edital),
+  // para a marca (n) ao lado do nome bater com o número da nota no rodapé.
+  const legenda = [];            // [{n, texto}]
+  const marcaDe = {};            // convocacao_id -> n
+  convs.forEach(cv=>{
+    const nota = notasMap[cv.id];
+    if (nota){ const n = legenda.length + 1; marcaDe[cv.id] = n; legenda.push({n, texto: nota}); }
+  });
 
   const thEstilo = 'border:1px solid #000;padding:4px 8px;text-align:center;font-weight:bold;background:#d9d9d9';
   const tdEstilo = 'border:1px solid #000;padding:4px 8px;text-align:center';
-  const cabs = ['Ordem','Nome','CPF','Modalidade de convocação','Motivo da convocação'];
+  const tdNome  = 'border:1px solid #000;padding:4px 8px;text-align:left';
+  const cabs = ['Ordem','CPF','Nome','Modalidade de convocação'];
   const thead = '<tr>' + cabs.map(c=>`<th style="${thEstilo}">${esc(c)}</th>`).join('') + '</tr>';
   const tbody = convs.map((cv,i)=>{
-    const cels = [i+1, cv.nome||'', mascararCpf(cv.cpf), cv.modalidade_convocacao||'', motivoEdital(cv)];
-    return '<tr>' + cels.map(v=>`<td style="${tdEstilo}">${esc(v)}</td>`).join('') + '</tr>';
+    // a marca (n) vem DEPOIS DO NOME, como no modelo do edital
+    const marca = marcaDe[cv.id] ? ` (${marcaDe[cv.id]})` : '';
+    const cels = [
+      [String(i+1), tdEstilo],
+      [mascararCpf(cv.cpf), tdEstilo],
+      [(cv.nome||'') + marca, tdNome],
+      [cv.modalidade_convocacao||'', tdEstilo],
+    ];
+    return '<tr>' + cels.map(([v,st])=>`<td style="${st}">${esc(v)}</td>`).join('') + '</tr>';
   }).join('');
-  const html = `<table style="border-collapse:collapse;border:1px solid #000;font-family:Arial,sans-serif;font-size:11pt"><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
-  // versão texto (fallback) também tabular
-  const texto = [cabs.join('\t'), ...convs.map((cv,i)=>[i+1, cv.nome||'', mascararCpf(cv.cpf), cv.modalidade_convocacao||'', motivoEdital(cv)].join('\t'))].join('\n');
+  const tabela = `<table style="border-collapse:collapse;border:1px solid #000;font-family:Arial,sans-serif;font-size:11pt"><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
+
+  // legenda no rodapé, fonte bem pequena (como no edital)
+  let rodape = '';
+  if (legenda.length){
+    const itens = legenda.map(l=>`<p style="margin:1px 0">(${l.n}) ${esc(l.texto)}</p>`).join('');
+    rodape = `<div style="font-family:Arial,sans-serif;font-size:7.5pt;text-align:justify;margin-top:6px">${itens}</div>`;
+  }
+  const html = tabela + rodape;
+
+  // versão texto (fallback) — tabular + legenda abaixo
+  const texto = [cabs.join('\t'),
+    ...convs.map((cv,i)=>[i+1, mascararCpf(cv.cpf),
+      (cv.nome||'') + (marcaDe[cv.id]?` (${marcaDe[cv.id]})`:''),
+      cv.modalidade_convocacao||''].join('\t'))]
+    .join('\n')
+    + (legenda.length ? '\n\n' + legenda.map(l=>`(${l.n}) ${l.texto}`).join('\n') : '');
 
   try {
     await navigator.clipboard.write([new ClipboardItem({
       'text/html': new Blob([html], {type:'text/html'}),
       'text/plain': new Blob([texto], {type:'text/plain'}),
     })]);
-    toast(`${convs.length} registro(s) copiados como tabela. Cole direto no SEI.`);
+    const extra = legenda.length ? ` com ${legenda.length} nota(s) de origem no rodapé` : '';
+    toast(`${convs.length} registro(s) copiados como tabela${extra}. Cole direto no SEI.`);
   } catch(e){
     // fallback: mostra a tabela renderizada num modal, para o usuário selecionar e copiar
     modal(`<h2>Tabela do edital — ${ch.numero}ª chamada</h2>

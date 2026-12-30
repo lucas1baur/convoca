@@ -228,6 +228,59 @@ def gerar_primeira_chamada(processo_id, curso_id):
             resultado.append({"vaga_id": v["id"], "candidato": None,
                               "modalidade_original": mod_vaga, "modalidade_convocacao": None})
 
+    # -------------------------------------------------------------------------
+    # SEGUNDA PASSADA (exceção p/ não gerar 2ª chamada só por sobra de vagas)
+    # -------------------------------------------------------------------------
+    # Regra: se, DEPOIS de alocar todos os classificados diretos, ainda sobraram
+    # vagas na 1ª chamada, preenche-as JÁ AQUI pela lista de espera / cadeia de
+    # remanejamento — a MESMA lógica da 2ª chamada (gerar_chamada_matricula),
+    # SEM 'ignorar_classificados' (os classificados já foram alocados na 1ª
+    # passada; quem resta na espera, inclusive os rebaixados para SO_AC após
+    # hetero indeferida/ausente, pode entrar). Isso evita ter que gerar uma 2ª
+    # chamada só para preencher as poucas vagas que sobraram. Os classificados
+    # já convocados não são afetados.
+    for v in resultado:
+        if v["candidato"] is not None:
+            continue  # vaga já preenchida na 1ª passada
+        vaga = cur.execute("SELECT * FROM vaga WHERE id=?", (v["vaga_id"],)).fetchone()
+        mod_inicial = vaga["modalidade_atual"]
+        cadeia = [mod_inicial] + _cadeia_remanejamento(ordem, mod_inicial)
+        escolhido = None
+        mod_convocacao = None
+        for i, mod in enumerate(cadeia):
+            cand = _proximo_elegivel(conn, curso_id, mod, processo_id, chamada_id,
+                                     vaga["id"], ja_convocados)  # sem ignorar_classificados
+            if cand:
+                escolhido = cand; mod_convocacao = mod
+                if i > 0:
+                    _log(conn, processo_id, chamada_id, None, vaga["id"], mod_inicial,
+                         "REMANEJADA",
+                         f"Vaga sobrou na 1ª chamada; remanejada de {mod_inicial} para {mod} "
+                         f"para completar as vagas ainda na 1ª chamada (passo {i}).")
+                break
+            elif i < len(cadeia) - 1:
+                _log(conn, processo_id, chamada_id, None, vaga["id"], mod,
+                     "SEM_ELEGIVEL", f"Nenhum elegível em {mod}; tenta próxima modalidade.")
+        if escolhido:
+            ja_convocados.add(escolhido["id"])
+            reserva = (mod_convocacao != "AC")
+            cur.execute("""INSERT INTO convocacao
+                (chamada_id, candidato_id, vaga_id, modalidade_convocacao)
+                VALUES (?,?,?,?)""", (chamada_id, escolhido["id"], vaga["id"], mod_convocacao))
+            cur.execute("""UPDATE elegibilidade SET situacao_atual='CONVOCADO',
+                           ja_chamado_reserva = CASE WHEN ? THEN 1 ELSE ja_chamado_reserva END
+                           WHERE candidato_id=?""", (reserva, escolhido["id"]))
+            cur.execute("UPDATE vaga SET modalidade_atual=?, candidato_atual_id=? WHERE id=?",
+                        (mod_convocacao, escolhido["id"], vaga["id"]))
+            _log(conn, processo_id, chamada_id, escolhido["id"], vaga["id"], mod_convocacao,
+                 "CONVOCADO",
+                 f"1ª chamada (vaga remanescente): convocado por remanejamento em "
+                 f"{mod_convocacao} ({_pos_fmt(escolhido, mod_convocacao)}).")
+            # atualiza o item no resultado (a vaga agora está preenchida)
+            v["candidato"] = escolhido["nome"]
+            v["inscricao"] = escolhido["inscricao"]
+            v["modalidade_convocacao"] = mod_convocacao
+
     conn.commit()
     conn.close()
     return {"chamada_id": chamada_id, "numero": n_ch, "curso_id": curso_id,
