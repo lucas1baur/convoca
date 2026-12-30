@@ -465,7 +465,7 @@ body.perfil-operador .so-admin { display: none !important; }
 .ficha-linha > span[title]{ cursor:help; text-decoration:underline dotted; text-underline-offset:3px; }
 
 /* ---- Ícones SVG (linha fina) ---- */
-.ico{ display:inline-block; vertical-align:-2px; flex:none; }
+.ico{ display:inline-block; vertical-align:-2px; flex:none; pointer-events:none; }
 /* botões que têm ícone + texto: alinham o conteúdo com um respiro entre eles */
 .btn-ico{ display:inline-flex; align-items:center; gap:6px; }
 .btn-mini .ico{ vertical-align:middle; }

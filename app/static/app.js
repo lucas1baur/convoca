@@ -223,8 +223,8 @@ async function carregarPainel(){
         <span><b>${c.candidatos}</b>candidatos</span>
         <span><b>${c.vagas}</b>vagas</span>
       </div>
-      <div class="curso-tipo-linha">Tipo: ${tipoTxt}
-        <button class="btn-mini" title="Definir o tipo do curso (Integrado/Subsequente/Superior)" onclick="event.stopPropagation(); editarTipoCurso(${c.id}, ${JSON.stringify(c.tipo||'')})">${ico('lapis',13)}</button>
+      <div class="curso-tipo-linha" onclick="event.stopPropagation()">Tipo: ${tipoTxt}
+        <button class="btn-mini" title="Definir o tipo do curso (Integrado/Subsequente/Superior)" onclick="event.stopPropagation(); editarTipoCurso(${c.id}, ${JSON.stringify(c.tipo||'')})">${ico('lapis',13)} editar</button>
       </div>
       <div class="curso-acoes">${btnExcluir}</div>
     </div>`;
