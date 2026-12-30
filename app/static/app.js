@@ -708,9 +708,9 @@ window.copiarDadosEdital = async (chamadaId)=>{
   if (!ch){ toast('Chamada não encontrada.', true); return; }
   const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
   if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
-  const cab = ['Nome','CPF','Curso','Modalidade','Motivo da convocação','Resultado'];
-  const linhas = convs.map(cv=>[
-    cv.nome||'', mascararCpf(cv.cpf), cv.curso_nome||'',
+  const cab = ['Nº','Nome','CPF','Curso','Modalidade','Motivo da convocação','Resultado'];
+  const linhas = convs.map((cv,i)=>[
+    i+1, cv.nome||'', mascararCpf(cv.cpf), cv.curso_nome||'',
     cv.modalidade_convocacao||'', motivoEdital(cv), rotuloResultado(cv.resultado)
   ].join('\t'));
   const texto = [cab.join('\t'), ...linhas].join('\n');
@@ -854,6 +854,8 @@ function blocoConsulta(ch){
     ? `<button class="btn-primary" onclick="publicarChamada(${ch.id}, ${ch.numero})">Publicar ${ch.numero}ª chamada</button>`
     : `<span class="num" title="Responda todas as consultas antes de publicar">${emConsulta.length} ainda em consulta</span>`;
   const btnCancelar = `<button class="btn-excluir" onclick="cancelarMontagem(${ch.id}, ${ch.numero})">－ Cancelar montagem</button>`;
+  // Na montagem o operador já precisa dos contatos para avisar os convocados.
+  const btnContatos = `<button class="btn-ghost btn-ico" title="Copiar nome, curso, modalidade, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">${ico('copia')} Copiar contatos</button>`;
 
   return `
   <div class="chamada-bloco em-montagem">
@@ -861,7 +863,7 @@ function blocoConsulta(ch){
       <div class="chamada-titulo">
         <h4>${ch.numero}ª chamada <span class="tag-montagem">em montagem</span></h4>
       </div>
-      <div class="chamada-acoes">${btnPublicar}${btnCancelar}</div>
+      <div class="chamada-acoes">${btnContatos}${btnPublicar}${btnCancelar}</div>
     </header>
     <p class="hint" style="margin:4px 0 10px">${emConsulta.length
       ? 'Consulte cada candidato em consulta: marque <b>Interesse</b> (entra na chamada) ou <b>Desistiu</b> (sai do processo e o próximo da fila entra em consulta). Ao terminar, publique a chamada.'
