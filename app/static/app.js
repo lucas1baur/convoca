@@ -718,6 +718,44 @@ window.copiarDadosEdital = async (chamadaId)=>{
     `${convs.length} registro(s) copiado(s) com CPF mascarado. Cole na tabela do edital.`);
 };
 
+// escapa texto para ir dentro de HTML
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// Copia os dados do edital como TABELA HTML formatada (colar direto no SEI/Word).
+// Formato: Ordem, Nome, CPF (mascarado), Modalidade de convocação, Motivo da convocação.
+window.copiarEditalTabela = async (chamadaId)=>{
+  if (!chamadasDados) return;
+  const ch = chamadasDados.chs.find(c=>c.id===chamadaId);
+  if (!ch){ toast('Chamada não encontrada.', true); return; }
+  const convs = ch.convocacoes.filter(cv=>cv.candidato_id && cv.resultado!=='DESISTENTE');
+  if (!convs.length){ toast('Nenhum convocado para copiar.', true); return; }
+
+  const thEstilo = 'border:1px solid #000;padding:4px 8px;text-align:center;font-weight:bold;background:#d9d9d9';
+  const tdEstilo = 'border:1px solid #000;padding:4px 8px;text-align:center';
+  const cabs = ['Ordem','Nome','CPF','Modalidade de convocação','Motivo da convocação'];
+  const thead = '<tr>' + cabs.map(c=>`<th style="${thEstilo}">${esc(c)}</th>`).join('') + '</tr>';
+  const tbody = convs.map((cv,i)=>{
+    const cels = [i+1, cv.nome||'', mascararCpf(cv.cpf), cv.modalidade_convocacao||'', motivoEdital(cv)];
+    return '<tr>' + cels.map(v=>`<td style="${tdEstilo}">${esc(v)}</td>`).join('') + '</tr>';
+  }).join('');
+  const html = `<table style="border-collapse:collapse;border:1px solid #000;font-family:Arial,sans-serif;font-size:11pt"><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
+  // versão texto (fallback) também tabular
+  const texto = [cabs.join('\t'), ...convs.map((cv,i)=>[i+1, cv.nome||'', mascararCpf(cv.cpf), cv.modalidade_convocacao||'', motivoEdital(cv)].join('\t'))].join('\n');
+
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], {type:'text/html'}),
+      'text/plain': new Blob([texto], {type:'text/plain'}),
+    })]);
+    toast(`${convs.length} registro(s) copiados como tabela. Cole direto no SEI.`);
+  } catch(e){
+    // fallback: mostra a tabela renderizada num modal, para o usuário selecionar e copiar
+    modal(`<h2>Tabela do edital — ${ch.numero}ª chamada</h2>
+      <p class="hint">Seu navegador não permitiu copiar automaticamente. Selecione a tabela abaixo (clique e arraste) e copie com Ctrl+C, depois cole no SEI:</p>
+      <div style="overflow:auto;max-height:60vh">${html}</div>`, true);
+  }
+};
+
 function renderChamadas(){
   const {chs, cursos} = chamadasDados;
   const cont = $('#chamadasLista');
@@ -780,6 +818,7 @@ function renderChamadas(){
             <span class="chamada-data">${dataBR(ch.criado_em)}</span>
             <button class="btn-ghost btn-ico" title="Copiar nome, curso, modalidade, e-mail e telefone dos convocados" onclick="copiarContatos(${ch.id})">${ico('copia')} Copiar contatos</button>
             <button class="btn-ghost btn-ico" title="Copiar tabela para o edital: nome, CPF mascarado, curso, modalidade e resultado" onclick="copiarDadosEdital(${ch.id})">${ico('documento')} Copiar dados edital</button>
+            <button class="btn-ghost btn-ico" title="Copiar como TABELA formatada (Ordem, Nome, CPF, Modalidade, Motivo) para colar direto no SEI" onclick="copiarEditalTabela(${ch.id})">${ico('documento')} Copiar edital (tabela)</button>
             ${btnHomologar}
             ${ch.excluivel ? `<button class="btn-excluir so-admin" onclick="excluirChamada(${ch.id}, ${ch.numero})">－ Excluir chamada</button>` : ''}
           </div>
